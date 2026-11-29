@@ -76,6 +76,8 @@ const ROUTE_PERMISSIONS: Record<string, string[]> = {
   // every staff role's — agents start a B2B quote there ("Quote this tour").
   // The specific keys come BEFORE '/tours' (the first matching key wins).
   '/tours/manage': ['admin', 'manager'],
+  // What the company website says about each tour (itinerary reader).
+  '/tours/website': ['admin', 'manager'],
   '/tours/variations': ['admin', 'manager'],
   '/b2b/pricing-rules': ['admin', 'manager'],
   '/tours': ['admin', 'manager', 'agent'],

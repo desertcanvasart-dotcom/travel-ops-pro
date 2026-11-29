@@ -57,6 +57,11 @@ export const CRON_JOBS: CronJob[] = [
   { name: 'refresh-exchange-rates', schedule: '5 1 * * *', handler: () => import('@/app/api/cron/refresh-exchange-rates/route').then(m => m.GET) },
   { name: 'send-reminders', schedule: '5 6 * * *', handler: () => import('@/app/api/cron/send-reminders/route').then(m => m.GET) },
   { name: 'task-reminders', schedule: '10 6 * * *', handler: () => import('@/app/api/cron/task-reminders/route').then(m => m.GET) },
+  // The company website's tours, read one page at a time (~13 minutes) at
+  // 03:00 Japan time — watch only (lib/website/tours-round). LAST in the list:
+  // jobs due in the same minute run one after another, and the every-minute
+  // jobs must not wait behind it.
+  { name: 'website-tours', schedule: '0 18 * * *', handler: () => import('@/app/api/cron/website-tours/route').then(m => m.GET) },
 ]
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
