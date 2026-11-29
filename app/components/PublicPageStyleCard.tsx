@@ -15,8 +15,10 @@ import { useTranslations } from 'next-intl'
 import { ExternalLink, Loader2, Palette, Plus, Trash2 } from 'lucide-react'
 import { useRole } from '@/hooks/useRole'
 import {
-  DEFAULT_PUBLIC_PAGE_STYLE, MAX_LINKS, sanitizePublicPageStyle, textOn, type PublicPageStyle,
+  DEFAULT_PUBLIC_PAGE_STYLE, MAX_LINKS, sanitizePublicPageStyle, textOn,
+  type PublicPageStyle,
 } from '@/lib/public-page-style'
+import { footerTextOf, styleFromFooterText, type FooterText } from '@/lib/public-page-style-text'
 
 const field = 'w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#647C47] focus:border-[#647C47] outline-none disabled:bg-gray-50'
 
@@ -26,6 +28,7 @@ export default function PublicPageStyleCard() {
   const readOnly = !isAdmin
   const [style, setStyle] = useState<PublicPageStyle>(DEFAULT_PUBLIC_PAGE_STYLE)
   const [footerText, setFooterText] = useState('')
+  const [ft, setFt] = useState<FooterText>(footerTextOf(DEFAULT_PUBLIC_PAGE_STYLE))
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -40,6 +43,7 @@ export default function PublicPageStyleCard() {
       const s = sanitizePublicPageStyle(data.data?.public_page_style)
       setStyle(s)
       setFooterText(s.footerLines.join('\n'))
+      setFt(footerTextOf(s))
       // The column is added by migration 20270127; until then the API leaves it out.
       setPending(!('public_page_style' in (data.data ?? {})))
     } catch (e) {
@@ -61,7 +65,13 @@ export default function PublicPageStyleCard() {
     setError(null)
     setSaved(false)
     try {
-      const body = { public_page_style: { ...style, footerLines: footerText.split('\n') } }
+      const body = {
+        public_page_style: {
+          ...style,
+          footerLines: footerText.split('\n'),
+          ...styleFromFooterText(ft, style.bar),
+        },
+      }
       const res = await fetch('/api/organization/branding', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -192,6 +202,85 @@ export default function PublicPageStyleCard() {
         <textarea disabled={readOnly} value={footerText} onChange={e => { setSaved(false); setFooterText(e.target.value) }} rows={4} className={field} />
         <span className="block text-xs text-gray-500 mt-1">{t('footerLinesHelp')}</span>
       </label>
+
+      {/* ── Footer, as the website's ── */}
+      <div className="border-t border-gray-200 pt-5 space-y-4">
+        <div>
+          <h4 className="text-sm font-semibold text-gray-900">{t('footerTitle')}</h4>
+          <p className="text-xs text-gray-500 mt-0.5">{t('footerHelp')}</p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {ft.columns.map((c, i) => (
+            <div key={i} className="space-y-1.5">
+              <input type="text" disabled={readOnly} value={c.title} placeholder={t('columnTitle', { n: i + 1 })} maxLength={40} className={field}
+                onChange={e => { setSaved(false); setFt(p => ({ ...p, columns: p.columns.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)) })) }} aria-label={t('columnTitle', { n: i + 1 })} />
+              <textarea disabled={readOnly} value={c.links} rows={6} placeholder={t('linksPlaceholder')} className={`${field} font-mono text-xs`}
+                onChange={e => { setSaved(false); setFt(p => ({ ...p, columns: p.columns.map((x, j) => (j === i ? { ...x, links: e.target.value } : x)) })) }} aria-label={`${t('columnLinks')} ${i + 1}`} />
+            </div>
+          ))}
+        </div>
+        <label className="block text-sm">
+          <span className="block text-gray-700 mb-1">{t('footerOffices')}</span>
+          <textarea disabled={readOnly} value={ft.offices} rows={8} className={`${field} text-xs`} onChange={e => { setSaved(false); setFt(p => ({ ...p, offices: e.target.value })) }} />
+          <span className="block text-xs text-gray-500 mt-1">{t('footerOfficesHelp')}</span>
+        </label>
+        <div className="space-y-2">
+          <span className="block text-sm text-gray-700">{t('badges')}</span>
+          {ft.badges.map((b, i) => (
+            <div key={i} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1.4fr] gap-2">
+              <input type="url" disabled={readOnly} value={b.imageUrl} placeholder={t('badgeImage')} className={field} aria-label={`${t('badgeImage')} ${i + 1}`}
+                onChange={e => { setSaved(false); setFt(p => ({ ...p, badges: p.badges.map((x, j) => (j === i ? { ...x, imageUrl: e.target.value } : x)) })) }} />
+              <input type="url" disabled={readOnly} value={b.url} placeholder={t('badgeLink')} className={field} aria-label={`${t('badgeLink')} ${i + 1}`}
+                onChange={e => { setSaved(false); setFt(p => ({ ...p, badges: p.badges.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)) })) }} />
+              <textarea disabled={readOnly} value={b.lines} rows={2} placeholder={t('badgeText')} className={`${field} text-xs`} aria-label={`${t('badgeText')} ${i + 1}`}
+                onChange={e => { setSaved(false); setFt(p => ({ ...p, badges: p.badges.map((x, j) => (j === i ? { ...x, lines: e.target.value } : x)) })) }} />
+            </div>
+          ))}
+        </div>
+        <label className="block text-sm">
+          <span className="block text-gray-700 mb-1">{t('copyright')}</span>
+          <input type="text" disabled={readOnly} value={style.copyright} onChange={e => set('copyright', e.target.value)} maxLength={120} placeholder="Copyright © 2016-{year} …" className={field} />
+          <span className="block text-xs text-gray-500 mt-1">{t('copyrightHelp')}</span>
+        </label>
+      </div>
+
+      {/* ── The contact bar fixed to the bottom, and floating buttons ── */}
+      <div className="border-t border-gray-200 pt-5 space-y-4">
+        <label className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+          <input type="checkbox" disabled={readOnly} checked={style.bar.enabled} onChange={e => set('bar', { ...style.bar, enabled: e.target.checked })} className="w-4 h-4 accent-[#647C47]" />
+          {t('barEnabled')}
+        </label>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <label className="text-sm">
+            <span className="block text-gray-700 mb-1">{t('barPhones')}</span>
+            <textarea disabled={readOnly} value={ft.phones} rows={3} placeholder={t('barPhonesPlaceholder')} className={`${field} font-mono text-xs`} onChange={e => { setSaved(false); setFt(p => ({ ...p, phones: e.target.value })) }} />
+          </label>
+          <div className="space-y-3">
+            <label className="block text-sm">
+              <span className="block text-gray-700 mb-1">{t('barNote')}</span>
+              <input type="text" disabled={readOnly} value={style.bar.note} onChange={e => set('bar', { ...style.bar, note: e.target.value })} maxLength={80} className={field} />
+            </label>
+            <label className="block text-sm">
+              <span className="block text-gray-700 mb-1">{t('barContactLabel')}</span>
+              <input type="text" disabled={readOnly} value={style.bar.contactLabel} onChange={e => set('bar', { ...style.bar, contactLabel: e.target.value })} maxLength={30} className={field} />
+            </label>
+          </div>
+          <label className="text-sm">
+            <span className="block text-gray-700 mb-1">{t('pageTopImage')}</span>
+            <input type="url" disabled={readOnly} value={style.bar.pageTopImageUrl} onChange={e => set('bar', { ...style.bar, pageTopImageUrl: e.target.value })} placeholder="https://…" className={field} />
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="text-sm">
+              <span className="block text-gray-700 mb-1">{t('floatingImage')}</span>
+              <input type="url" disabled={readOnly} value={style.floatingLink.imageUrl} onChange={e => set('floatingLink', { ...style.floatingLink, imageUrl: e.target.value })} placeholder="https://…" className={field} />
+            </label>
+            <label className="text-sm">
+              <span className="block text-gray-700 mb-1">{t('floatingUrl')}</span>
+              <input type="url" disabled={readOnly} value={style.floatingLink.url} onChange={e => set('floatingLink', { ...style.floatingLink, url: e.target.value })} placeholder="https://…" className={field} />
+            </label>
+          </div>
+        </div>
+      </div>
 
       {error && <p className="text-sm text-red-700">{error}</p>}
       {!readOnly && (
