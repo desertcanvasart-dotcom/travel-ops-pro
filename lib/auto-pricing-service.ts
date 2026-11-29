@@ -3666,6 +3666,12 @@ export async function calculateDayBasedPricing(
   // Supplements the days ask for — per person per night, on top of the
   // room, outside the rooming rule (a view costs the same in a single).
   let supplementsPerPax = 0
+  // Supplements priced PER ROOM (a floor, a view): each rides on its night in
+  // accommodationNights (perRoom), so the rooming rule charges it once per
+  // room at every party size. The per-person lines carry it at half a room
+  // (sharing a double); the tour leader, alone in his room, pays the whole
+  // room — this is the other half for him.
+  let leaderPerRoomExtra = 0
   // Every night's three contract figures, for the rooming rule below
   // (lib/pricing/rooming.ts): a solo traveller pays the supplement, a triple
   // takes the reduction. The per-person lines stay per-person-in-double.
@@ -3688,8 +3694,10 @@ export async function calculateDayBasedPricing(
       const nightly = resolveHotelRatesForDate(
         hotelRate.row, isEurPassport, dateForDay(day.day)
       )
+      let hotelNight: NightRates | null = null
       if (nightly.ppdNight > 0) {
-        accommodationNights.push({ ppd: nightly.ppdNight, singleSupp: nightly.singleSuppNight, tripleRed: nightly.tripleRedNight })
+        hotelNight = { ppd: nightly.ppdNight, singleSupp: nightly.singleSuppNight, tripleRed: nightly.tripleRedNight }
+        accommodationNights.push(hotelNight)
         accommodationPPD += nightly.ppdNight
         services.push({
           id: `day${day.day}-hotel`,
@@ -3742,8 +3750,25 @@ export async function calculateDayBasedPricing(
       // quietly dropped or quietly free.
       for (const supp of resolveSupplementsForDate(hotelRate.row, 'accommodation', isEurPassport, dateForDay(day.day), day.supplements ?? [])) {
         if (supp.night > 0) {
-          accommodationPPD += supp.night
-          supplementsPerPax += supp.night
+          // Per person: every traveller pays it. Per room: once per room —
+          // on the night's rooming entry, written per person at half a room.
+          const perPerson = supp.per === 'room' ? supp.night / 2 : supp.night
+          if (supp.per === 'room') {
+            if (!hotelNight) {
+              // The bed itself is a hole (listed above); the room's
+              // supplement still prices, on a night of its own.
+              hotelNight = { ppd: 0, singleSupp: 0, tripleRed: 0 }
+              accommodationNights.push(hotelNight)
+            }
+            hotelNight.perRoom = (hotelNight.perRoom ?? 0) + supp.night
+            leaderPerRoomExtra += supp.night / 2
+          } else {
+            supplementsPerPax += supp.night
+          }
+          accommodationPPD += perPerson
+          const basis = supp.per === 'room'
+            ? `Per room per night (${supp.night}), per person sharing a double`
+            : 'Per person per night'
           services.push({
             id: `day${day.day}-hotel-supp-${supp.key}`,
             dayNumber: day.day,
@@ -3751,13 +3776,13 @@ export async function calculateDayBasedPricing(
             serviceName: `Hotel supplement - ${supp.name} (${hotelRate.hotelName})`,
             quantity: 1,
             quantityMode: 'per_pax',
-            unitCost: supp.night,
-            lineTotal: supp.night,
+            unitCost: perPerson,
+            lineTotal: perPerson,
             rateSource: 'accommodation_rates',
             enteredCurrency: rowCurrency(hotelRate.row),
             isPerPax: true,
             isOptional: false,
-            notes: nightly.seasonName ? `Per person per night — ${nightly.seasonName}` : 'Per person per night'
+            notes: nightly.seasonName ? `${basis} — ${nightly.seasonName}` : basis
           })
         } else {
           listUnpriced({ id: `day${day.day}-hotel-supp-${supp.key}`, dayNumber: day.day, serviceType: 'accommodation', serviceName: `Hotel supplement - ${supp.name} (${hotelRate.hotelName})`, isPerPax: true }, {
@@ -3842,6 +3867,8 @@ export async function calculateDayBasedPricing(
     // sum. A night the ship has no double rate for is LISTED at 0 — it used to
     // add a silent 0.00 into that single line.
     let cruiseNightHoleAdded = false
+    // Each priced cabin night's rooming entry, for the per-cabin supplements below.
+    const cruiseNightByDay = new Map<number, NightRates>()
     cruiseDays.forEach((day, k) => {
       const n = nightly[k]
       const line = {
@@ -3853,7 +3880,9 @@ export async function calculateDayBasedPricing(
         propertyName: cruiseRates.shipName,
       }
       if (n.ppdNight > 0) {
-        accommodationNights.push({ ppd: n.ppdNight, singleSupp: n.singleSuppNight, tripleRed: n.tripleRedNight })
+        const cabinNight: NightRates = { ppd: n.ppdNight, singleSupp: n.singleSuppNight, tripleRed: n.tripleRedNight }
+        accommodationNights.push(cabinNight)
+        cruiseNightByDay.set(day.day, cabinNight)
         accommodationPPD += n.ppdNight
         services.push({
           ...line,
@@ -3901,16 +3930,33 @@ export async function calculateDayBasedPricing(
     // ship does not price is a hole for the whole sailing, never free.
     const cruiseSuppKeys = [...new Set(cruiseDays.flatMap(day => day.supplements ?? []))]
     for (const key of cruiseSuppKeys) {
-      const perNightSupp = cruiseDays
-        .filter(day => (day.supplements ?? []).includes(key))
+      const askedDays = cruiseDays.filter(day => (day.supplements ?? []).includes(key))
+      const perNightSupp = askedDays
         .map(day => resolveSupplementsForDate(cruiseRates.row, 'cruise', isEurPassport, dateForDay(day.day), [key])[0])
       const nightsAsked = perNightSupp.length
       const carried = perNightSupp.some(n => n.carried)
       const name = perNightSupp.find(n => n.carried)?.name ?? key
+      const perCabin = perNightSupp.some(n => n.per === 'room')
       if (carried && perNightSupp.every(n => n.night > 0)) {
-        const total = perNightSupp.reduce((sum, n) => sum + n.night, 0)
+        const cabinTotal = perNightSupp.reduce((sum, n) => sum + n.night, 0)
+        // Per cabin: once per cabin each night (rooming entry), written per
+        // person sharing a double cabin; per person: every traveller.
+        const total = perCabin ? cabinTotal / 2 : cabinTotal
+        if (perCabin) {
+          askedDays.forEach((day, i) => {
+            let night = cruiseNightByDay.get(day.day)
+            if (!night) {
+              night = { ppd: 0, singleSupp: 0, tripleRed: 0 }
+              accommodationNights.push(night)
+              cruiseNightByDay.set(day.day, night)
+            }
+            night.perRoom = (night.perRoom ?? 0) + perNightSupp[i].night
+          })
+          leaderPerRoomExtra += cabinTotal / 2
+        } else {
+          supplementsPerPax += total
+        }
         accommodationPPD += total
-        supplementsPerPax += total
         services.push({
           id: `cruise-supp-${key}`,
           dayNumber: cruiseDays[0]?.day || 1,
@@ -3924,7 +3970,9 @@ export async function calculateDayBasedPricing(
           enteredCurrency: rowCurrency(cruiseRates.row),
           isPerPax: true,
           isOptional: false,
-          notes: `Per person per night × ${nightsAsked} nights`
+          notes: perCabin
+            ? `Per cabin per night × ${nightsAsked} nights (${cabinTotal} per cabin), per person sharing a double cabin`
+            : `Per person per night × ${nightsAsked} nights`
         })
       } else {
         listUnpriced({ id: `day${cruiseDays[0]?.day || 1}-cruise-supp-${key}`, dayNumber: cruiseDays[0]?.day || 1, serviceType: 'cruise', serviceName: `Cruise supplement - ${name}, ${cruiseRates.shipName}`, isPerPax: true }, {
@@ -4843,7 +4891,7 @@ export async function calculateDayBasedPricing(
       ? (pax: number) => transportAtPax(pax + 1) + staffUnitsAt(pax)
       : (pax: number) => transportAtPax(pax) + staffUnitsAt(pax),
     // The leader rides the ticket legs at customer fare, like everything else he consumes.
-    tourLeaderCost: accommodationPPD + singleSupplement + entranceFeesPerPax + externalMealsPerPax + waterPerPax + extraFixedPerPax + ticketsPerPax + staffPerPax,
+    tourLeaderCost: accommodationPPD + leaderPerRoomExtra + singleSupplement + entranceFeesPerPax + externalMealsPerPax + waterPerPax + extraFixedPerPax + ticketsPerPax + staffPerPax,
     accommodationAt,
     paxFrom: PAX_COUNTS[0],
     paxTo: PAX_COUNTS[PAX_COUNTS.length - 1],

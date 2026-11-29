@@ -143,7 +143,7 @@ export default function SlotRow({ definition, value, options, allOptions, passpo
     ? options.find(o => o.id === pickedProperty.rateId) ?? (allOptions || []).find(o => o.id === pickedProperty.rateId)
     : undefined
   const availableSupplements = propertyOption?.supplements ?? []
-  const toggleSupplement = (supp: { key: string; name: string; rateEur: number; rateNonEur: number; periods?: OptionPeriod[] }) => {
+  const toggleSupplement = (supp: { key: string; name: string; rateEur: number; rateNonEur: number; periods?: OptionPeriod[]; per?: 'room' }) => {
     if (!pickedProperty) return
     const id = supplementItemId(pickedProperty.rateId, supp.key)
     const on = value.selectedItems.some(i => i.rateId === id)
@@ -151,7 +151,7 @@ export default function SlotRow({ definition, value, options, allOptions, passpo
       ...value,
       selectedItems: on
         ? value.selectedItems.filter(i => i.rateId !== id)
-        : [...value.selectedItems, { rateId: id, name: `${supp.name} (supplement)`, rateEur: supp.rateEur, rateNonEur: supp.rateNonEur, supplementKey: supp.key, periods: supp.periods }],
+        : [...value.selectedItems, { rateId: id, name: `${supp.name} (supplement)`, rateEur: supp.rateEur, rateNonEur: supp.rateNonEur, supplementKey: supp.key, periods: supp.periods, ...(supp.per === 'room' ? { supplementPer: 'room' as const } : {}) }],
     })
   }
 
@@ -301,7 +301,7 @@ export default function SlotRow({ definition, value, options, allOptions, passpo
                 )}
                 {isDropdownOpen && renderPanel(opt => { selectSingle(opt); setIsDropdownOpen(false) }, false)}
               {/* The property's supplements — the agency's own list, each a
-                  per-person-per-night extra on top of the room. */}
+                  per-night extra on top of the room, per person or per room. */}
               {availableSupplements.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1 mt-1" data-testid="slot-supplements">
                   {availableSupplements.map(supp => {
@@ -312,12 +312,12 @@ export default function SlotRow({ definition, value, options, allOptions, passpo
                         type="button"
                         onClick={() => toggleSupplement(supp)}
                         aria-pressed={on}
-                        title={`${supp.name}: ${rateSymbol}${supp[rateKey].toFixed(2)} per person per night`}
+                        title={`${supp.name}: ${rateSymbol}${supp[rateKey].toFixed(2)} ${supp.per === 'room' ? 'per room per night' : 'per person per night'}`}
                         className={`px-1.5 py-0.5 text-[10px] rounded-full border transition-colors ${
                           on ? 'bg-[#647C47] border-[#647C47] text-white' : 'bg-white border-gray-200 text-gray-500 hover:border-[#647C47]'
                         }`}
                       >
-                        {supp.name} +{rateSymbol}{supp[rateKey].toFixed(0)}
+                        {supp.name} +{rateSymbol}{supp[rateKey].toFixed(0)}{supp.per === 'room' ? ' / room' : ''}
                       </button>
                     )
                   })}
@@ -367,7 +367,7 @@ export default function SlotRow({ definition, value, options, allOptions, passpo
               {selected && <SavedPriceMark item={selected} />}
               </div>
               {/* The property's supplements — the agency's own list, each a
-                  per-person-per-night extra on top of the room. */}
+                  per-night extra on top of the room, per person or per room. */}
               {availableSupplements.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1 mt-1" data-testid="slot-supplements">
                   {availableSupplements.map(supp => {
@@ -378,12 +378,12 @@ export default function SlotRow({ definition, value, options, allOptions, passpo
                         type="button"
                         onClick={() => toggleSupplement(supp)}
                         aria-pressed={on}
-                        title={`${supp.name}: ${rateSymbol}${supp[rateKey].toFixed(2)} per person per night`}
+                        title={`${supp.name}: ${rateSymbol}${supp[rateKey].toFixed(2)} ${supp.per === 'room' ? 'per room per night' : 'per person per night'}`}
                         className={`px-1.5 py-0.5 text-[10px] rounded-full border transition-colors ${
                           on ? 'bg-[#647C47] border-[#647C47] text-white' : 'bg-white border-gray-200 text-gray-500 hover:border-[#647C47]'
                         }`}
                       >
-                        {supp.name} +{rateSymbol}{supp[rateKey].toFixed(0)}
+                        {supp.name} +{rateSymbol}{supp[rateKey].toFixed(0)}{supp.per === 'room' ? ' / room' : ''}
                       </button>
                     )
                   })}

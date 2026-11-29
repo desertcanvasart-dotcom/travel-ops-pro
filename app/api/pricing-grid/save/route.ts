@@ -6,7 +6,8 @@ import { createServerClient } from '@/lib/supabase-server'
 import { gridCompleteness } from '@/app/pricing-grid/lib/grid-completeness'
 import { getCurrentOrgId } from '@/lib/auth/current-org'
 import { getOrgDefaultMargin, resolveMarginPercent } from '@/lib/org-default-margin'
-import { DEFAULT_DAY_TYPE } from '@/app/pricing-grid/types'
+import { DEFAULT_DAY_TYPE, isPerRoomSupplementItem } from '@/app/pricing-grid/types'
+import { roomCount } from '@/lib/pricing/rooming'
 import { soldItems, customAmountSold } from '@/app/pricing-grid/lib/guide-rule'
 import { soldAccommodationItems, ratesOn, rateOn, throughoutGuideRows } from '@/app/pricing-grid/lib/sold-lines'
 import { fillTipRoles, type TipRoleReader } from '@/lib/pricing/tip-roles'
@@ -531,11 +532,14 @@ export async function POST(request: NextRequest) {
           // Airport / hotel services and activities: quantity and total by the
           // item's own basis (per group / per person / per unit).
           const byBasis = BASIS_SLOTS.has(slot.slotId) ? itemCost(slot.slotId, item, Number(rate) || 0, paxN) : null
-          const supplierCost = byBasis ? byBasis.lineTotal : isGroup ? rate : rate * paxN
+          // A supplement priced per room: once per room the party takes
+          // (the rooming rule), the same the calculator charges.
+          const rooms = isPerRoomSupplementItem(item) ? roomCount(paxN) : null
+          const supplierCost = byBasis ? byBasis.lineTotal : rooms != null ? rate * rooms : isGroup ? rate : rate * paxN
           pushService(dayNumber, {
             service_type: serviceType,
             service_name: item.name,
-            quantity: byBasis ? byBasis.quantity : isGroup ? 1 : paxN,
+            quantity: byBasis ? byBasis.quantity : rooms != null ? rooms : isGroup ? 1 : paxN,
             rate_eur: dated.rateEur,
             rate_non_eur: dated.rateNonEur,
             total_cost: supplierCost,

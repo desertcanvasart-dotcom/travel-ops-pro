@@ -8,6 +8,10 @@
 // Room, Meal Plan…), exactly as that screen's description promised. Picking
 // one adds a price row to every dated period below (RateSeasonsEditor).
 //
+// Each supplement on the rate is charged per person per night (the default)
+// or per room per night — the contract's choice, set here per supplement;
+// a cruise says "per cabin".
+//
 // The stored list keeps the agency's word at the time of picking (`name`),
 // so a rate still reads if the entry is later hidden in the vocabulary; the
 // label shown here prefers the vocabulary's CURRENT word where it exists.
@@ -44,6 +48,13 @@ export default function RateSupplementsPicker({ kind, value, onChange, disabled 
     onChange([...value, { key, name: o.label }])
   }
   const remove = (key: string) => onChange(value.filter(s => s.key !== key))
+  const setPer = (key: string, per: 'person' | 'room') =>
+    onChange(value.map(s => {
+      if (s.key !== key) return s
+      const { per: _old, ...rest } = s
+      return per === 'room' ? { ...rest, per: 'room' } : rest
+    }))
+  const roomWord = kind === 'cruise_supplement' ? t('perCabin') : t('perRoom')
 
   return (
     <div className="border border-gray-200 rounded-lg p-3 bg-white">
@@ -54,6 +65,17 @@ export default function RateSupplementsPicker({ kind, value, onChange, disabled 
           {value.map(s => (
             <span key={s.key} className="inline-flex items-center gap-1 pl-2.5 pr-1 py-1 text-xs font-medium bg-[#647C47]/10 text-[#4a5c35] rounded-full">
               {labelFor(s)}
+              <select
+                value={s.per === 'room' ? 'room' : 'person'}
+                disabled={disabled}
+                onChange={e => setPer(s.key, e.target.value === 'room' ? 'room' : 'person')}
+                aria-label={`${t('chargedLabel')}: ${labelFor(s)}`}
+                data-testid={`supplement-per-${s.key}`}
+                className="ml-1 py-0 pl-1 pr-5 text-[11px] bg-white/80 border border-[#647C47]/30 rounded-full focus:ring-1 focus:ring-[#647C47]"
+              >
+                <option value="person">{t('perPerson')}</option>
+                <option value="room">{roomWord}</option>
+              </select>
               <button
                 type="button"
                 disabled={disabled}

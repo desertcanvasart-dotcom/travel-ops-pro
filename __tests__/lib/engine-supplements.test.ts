@@ -79,3 +79,44 @@ describe('engine — hotel supplements', () => {
     expect(hole?.reason).toBe('missing')
   })
 })
+
+// Operator 2026-11-29: a supplement is charged per person OR per room — the
+// operator's pick per supplement. A per-room price (a floor, a view) is paid
+// once per room the rooming rule gives the party, however many sleep in it.
+describe('engine — hotel supplements priced per room', () => {
+  function perRoomTables(asked: string[]): Tables {
+    const t = withSupplements({ carried: true, priced: true, asked })
+    for (const row of t.accommodation_rates as Record<string, unknown>[]) {
+      row.supplements = [{ key: 'view_nile', name: 'Nile View', per: 'room' }]
+    }
+    return t
+  }
+
+  it.each([
+    // pax, rooms under the rooming rule (1 = single; even = doubles; odd ≥ 3 = one triple + doubles)
+    [1, 1], [2, 1], [3, 1], [4, 2], [5, 2],
+  ])('%i traveller(s) pay the room price once per room (%i room)', async (numPax, rooms) => {
+    setMockTables(perRoomTables([]))
+    const plain = await calculateAutoPricing({ ...BASE, numPax })
+    setMockTables(perRoomTables(['view_nile']))
+    const withView = await calculateAutoPricing({ ...BASE, numPax })
+    expect(plain.success && withView.success).toBe(true)
+    expect(withView.totalCost).toBeCloseTo(plain.totalCost + SUPP * rooms, 2)
+  })
+
+  it('writes the line per person sharing a double — half the room — and says it is a room price', async () => {
+    setMockTables(perRoomTables(['view_nile']))
+    const r = await calculateAutoPricing(BASE)
+    const line = r.services.find(s => s.id.includes('-hotel-supp-view_nile'))
+    expect(line).toMatchObject({ unitCost: SUPP / 2, isPerPax: true })
+    expect(line!.notes).toContain('Per room per night')
+  })
+
+  it('a per-person supplement is unchanged: every traveller pays it', async () => {
+    setMockTables(withSupplements({ carried: true, priced: true, asked: [] }))
+    const plain = await calculateAutoPricing({ ...BASE, numPax: 3 })
+    setMockTables(withSupplements({ carried: true, priced: true, asked: ['view_nile'] }))
+    const withView = await calculateAutoPricing({ ...BASE, numPax: 3 })
+    expect(withView.totalCost).toBeCloseTo(plain.totalCost + SUPP * 3, 2)
+  })
+})

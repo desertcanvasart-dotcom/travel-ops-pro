@@ -22,12 +22,22 @@ export interface NightRates {
   singleSupp: number
   /** Reduction per person in a triple, this night (0 when none). */
   tripleRed: number
+  /** Supplements priced PER ROOM this night (a floor, a view), summed: paid
+   *  once per room the party sleeps in, whatever its size (0 / absent when
+   *  none). Per-person supplements are not here — they scale with pax. */
+  perRoom?: number
 }
 
 export interface Rooms {
   singles: number
   doubles: number
   triples: number
+}
+
+/** How many rooms the party takes under the rooming rule. */
+export function roomCount(pax: number): number {
+  const r = roomsForPax(pax)
+  return r.singles + r.doubles + r.triples
 }
 
 export function roomsForPax(pax: number): Rooms {
@@ -46,10 +56,12 @@ export function nightAccommodationCost(pax: number, night: NightRates): number {
   const ppd = Math.max(0, Number(night.ppd) || 0)
   const supp = Math.max(0, Number(night.singleSupp) || 0)
   const red = Math.max(0, Number(night.tripleRed) || 0)
+  const perRoom = Math.max(0, Number(night.perRoom) || 0)
   return r2(
     rooms.doubles * 2 * ppd +
     rooms.triples * 3 * Math.max(0, ppd - red) +
-    rooms.singles * (ppd + supp)
+    rooms.singles * (ppd + supp) +
+    (rooms.singles + rooms.doubles + rooms.triples) * perRoom
   )
 }
 
@@ -58,14 +70,22 @@ export function tripAccommodationCost(pax: number, nights: NightRates[]): number
   return r2(nights.reduce((sum, n) => sum + nightAccommodationCost(pax, n), 0))
 }
 
+/** What the per-person lines carry for a night: the double rate plus each
+ *  per-room supplement at its share in a double (half the room) — the
+ *  baseline the quote's per-person lines are written at. */
+export function perPersonInDouble(night: NightRates): number {
+  return Math.max(0, Number(night.ppd) || 0) + Math.max(0, Number(night.perRoom) || 0) / 2
+}
+
 /**
  * The difference between what the rooming rule charges and the flat
- * pax × per-person-double the per-person lines add up to. Positive for a
+ * pax × per-person-double the per-person lines add up to (a per-room
+ * supplement counted at half a room per person, as its line is written). Positive for a
  * solo traveller (the supplement), negative for a party with a triple (the
  * reduction), zero for any even party. Shown as its own line so the quote's
  * lines still sum to its total.
  */
 export function roomingAdjustment(pax: number, nights: NightRates[]): number {
-  const flat = nights.reduce((sum, n) => sum + (Math.max(0, Number(n.ppd) || 0)) * pax, 0)
+  const flat = nights.reduce((sum, n) => sum + perPersonInDouble(n) * pax, 0)
   return r2(tripAccommodationCost(pax, nights) - flat)
 }

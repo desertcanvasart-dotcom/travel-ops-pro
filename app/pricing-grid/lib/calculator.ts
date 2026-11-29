@@ -9,7 +9,8 @@ import type {
   GridDay, GridConfig, SlotValue, SelectedItem, RateOption,
   DayCalc, GridTotals, PaxRangeResult,
 } from '../types'
-import { isSupplementItem, isSingleSupplementItem, SLOT_DEFINITIONS } from '../types'
+import { isSupplementItem, isSingleSupplementItem, isPerRoomSupplementItem, SLOT_DEFINITIONS } from '../types'
+import { roomCount } from '@/lib/pricing/rooming'
 import { priceAcrossPax } from '@/lib/pricing/pax-range'
 import { computeUplift, seasonForDate, type SeasonMatch, type SeasonWindow } from '@/lib/pricing/season-uplift'
 import { roundToCurrency } from '@/lib/currency-totals'
@@ -39,6 +40,16 @@ function getRate(
   date: string | null
 ): number {
   return rateOnDate(item, passport, date) ?? 0
+}
+
+/** A property slot's items split by how they are charged: per room per
+ *  night (supplements priced per room — paid once per room the party takes,
+ *  lib/pricing/rooming roomCount) and everything else, per person. */
+function splitPerRoom<T extends { rateId: string; supplementKey?: string; supplementPer?: string }>(items: readonly T[]) {
+  return {
+    perRoom: items.filter(i => isPerRoomSupplementItem(i)),
+    perPerson: items.filter(i => !isPerRoomSupplementItem(i)),
+  }
 }
 
 function slotTotal(slot: SlotValue, passport: 'eu' | 'non_eu', date: string | null): number {
@@ -127,8 +138,16 @@ export function calculateDay(day: GridDay, config: GridConfig): DayCalc {
         if (slot.customAmount > 0) {
           perPersonTotal += slot.customAmount
         } else {
-          perPersonTotal += soldAccommodationItems(slot.selectedItems, pax).reduce((sum, i) => sum + getRate(i, passport, on), 0)
+          // A supplement priced per room is the group's, once per room.
+          const sold = splitPerRoom(soldAccommodationItems(slot.selectedItems, pax))
+          perPersonTotal += sold.perPerson.reduce((sum, i) => sum + getRate(i, passport, on), 0)
+          groupTotal += sold.perRoom.reduce((sum, i) => sum + getRate(i, passport, on), 0) * roomCount(pax)
         }
+      } else if (slot.slotId === 'cruise' && !(slot.customAmount > 0)) {
+        // The cabin per person; a supplement priced per cabin once per cabin.
+        const items = splitPerRoom(slot.selectedItems)
+        perPersonTotal += items.perPerson.reduce((sum, i) => sum + getRate(i, passport, on), 0)
+        groupTotal += items.perRoom.reduce((sum, i) => sum + getRate(i, passport, on), 0) * roomCount(pax)
       } else {
         perPersonTotal += cost
       }
@@ -305,6 +324,9 @@ function aggregateNonTransport(days: GridDay[], config: GridConfig) {
   let groupFixed = 0
   let perPerson = 0
   let singleSupplement = 0
+  // Supplements priced per room, summed over the nights: × the party's rooms
+  // at each pax count (calculatePaxRange).
+  let perRoom = 0
 
   for (const day of days) {
     // Each day at its own date, the same rule calculateDay applies — the pax
@@ -365,11 +387,16 @@ function aggregateNonTransport(days: GridDay[], config: GridConfig) {
             // which every traveller pays per night — per person, like the room.
             perPerson += getRate(slot.selectedItems[0], passport, on)
             for (const extra of slot.selectedItems.slice(1)) {
-              if (isSupplementItem(extra)) perPerson += getRate(extra, passport, on)
+              if (isPerRoomSupplementItem(extra)) perRoom += getRate(extra, passport, on)
+              else if (isSupplementItem(extra)) perPerson += getRate(extra, passport, on)
               else if (isSingleSupplementItem(extra)) singleSupplement += getRate(extra, passport, on)
               else singleSupplement += getRate(extra, passport, on) // legacy: anything else under the hotel was the single supp
             }
           }
+        } else if (slot.slotId === 'cruise' && !(slot.customAmount > 0)) {
+          const items = splitPerRoom(slot.selectedItems)
+          perPerson += items.perPerson.reduce((sum, i) => sum + getRate(i, passport, on), 0)
+          perRoom += items.perRoom.reduce((sum, i) => sum + getRate(i, passport, on), 0)
         } else {
           perPerson += slotTotal(slot, passport, on)
         }
@@ -377,7 +404,7 @@ function aggregateNonTransport(days: GridDay[], config: GridConfig) {
     }
   }
 
-  return { groupFixed, perPerson, singleSupplement }
+  return { groupFixed, perPerson, singleSupplement, perRoom }
 }
 
 /** Per-unit items (a room of 2, a boat of 6) at a given pax count. */
@@ -433,7 +460,7 @@ export function calculatePaxRange(
   opts?: { paxFrom?: number; paxTo?: number; seasonWindows?: SeasonWindow[] },
 ): PaxRangeResult {
   const safeMargin = Math.max(0, Math.min(isNaN(config.marginPercent) ? 0 : config.marginPercent, MARGIN_CAP))
-  const { groupFixed, perPerson, singleSupplement } = aggregateNonTransport(days, config)
+  const { groupFixed, perPerson, singleSupplement, perRoom } = aggregateNonTransport(days, config)
 
   // The per-pax math is the shared core primitive — the grid only supplies the
   // shape-specific bits: aggregates, a tier-index transport resolver, and the
@@ -449,7 +476,10 @@ export function calculatePaxRange(
       days, config,
       pax + (config.guideMode === 'throughout' && config.withGuide ? 1 : 0),
       tierIndex) + unitCostsForPax(days, config, pax),
-    tourLeaderCost: perPerson + singleSupplement,
+    // The leader sleeps alone, so a per-room supplement is his whole room.
+    tourLeaderCost: perPerson + singleSupplement + perRoom,
+    // Per-room supplements: once per room the party takes at that size.
+    accommodationAt: (pax) => perRoom * roomCount(pax),
     paxFrom: opts?.paxFrom,
     paxTo: opts?.paxTo,
   })

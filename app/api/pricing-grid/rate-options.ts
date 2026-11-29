@@ -511,6 +511,9 @@ function gridSupplements(row: object, entity: RateSeasonEntity) {
   return supplementsForRow(row).map(s => ({
     key: s.key,
     name: s.name,
+    // Per room per night (a floor, a view) — the calculator charges it once
+    // per room; absent = per person per night.
+    ...(s.per === 'room' ? { per: 'room' as const } : {}),
     rateEur: toNum(rates[supplementField(s.key, 'eur')]),
     rateNonEur: toNum(rates[supplementField(s.key, 'non_eur')]),
     // A supplement is priced per night like the room it rides on, so it

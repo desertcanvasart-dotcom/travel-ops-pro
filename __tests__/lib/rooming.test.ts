@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { roomsForPax, nightAccommodationCost, tripAccommodationCost, roomingAdjustment } from '@/lib/pricing/rooming'
+import { roomsForPax, roomCount, nightAccommodationCost, tripAccommodationCost, roomingAdjustment } from '@/lib/pricing/rooming'
 import { priceAcrossPax } from '@/lib/pricing/pax-range'
 
 // Operator decision 2026-09-02: a solo traveller pays the single supplement,
@@ -66,5 +66,30 @@ describe('priceAcrossPax with accommodationAt', () => {
   it('omitting accommodationAt keeps the historical pax × per-person arithmetic', () => {
     const flat = priceAcrossPax({ groupFixed: 5, perPerson: 10, marginPercent: 20, transportAt: () => 1, tourLeaderCost: 0, paxFrom: 1, paxTo: 3 })
     expect(flat.map(r => r.withoutLeader.totalCost)).toEqual([16, 26, 36])
+  })
+})
+
+describe('per-room supplements in the rooming rule (operator 2026-11-29)', () => {
+  const night = { ppd: 100, singleSupp: 40, tripleRed: 10, perRoom: 30 }
+  it.each([
+    [1, 140 + 30], // single: room + single supp + one room supplement
+    [2, 200 + 30], // one double
+    [3, 270 + 30], // one triple
+    [4, 400 + 60], // two doubles
+    [5, 470 + 60], // one triple + one double
+  ])('%i pax pays the room supplement once per room → %i', (pax, total) => {
+    expect(nightAccommodationCost(pax, night)).toBe(total)
+  })
+
+  it('roomCount follows the rooming rule', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map(roomCount)).toEqual([0, 1, 1, 1, 2, 2, 3, 3])
+  })
+
+  it('the adjustment is zero for an even party: the per-person lines carry half a room each', () => {
+    expect(roomingAdjustment(4, [{ ppd: 100, singleSupp: 0, tripleRed: 0, perRoom: 30 }])).toBe(0)
+    // Solo: lines carry 100 + 15, the room costs 100 + 30.
+    expect(roomingAdjustment(1, [{ ppd: 100, singleSupp: 0, tripleRed: 0, perRoom: 30 }])).toBe(15)
+    // Three in a triple: lines carry 3 × 115 = 345, the room costs 300 + 30.
+    expect(roomingAdjustment(3, [{ ppd: 100, singleSupp: 0, tripleRed: 0, perRoom: 30 }])).toBe(-15)
   })
 })
