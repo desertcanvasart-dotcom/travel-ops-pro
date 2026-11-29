@@ -597,7 +597,7 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
   // '/survey/' (trailing slash) is the guest questionnaire link: public by
   // token, like /share and /portal. The trailing slash matters — a bare
   // '/survey' prefix would also un-gate the staff '/surveys' results page.
-  const publicRoutes = ['/', '/login', '/signup', '/forgot-password', '/reset-password', '/invite/accept', '/terms', '/privacy', '/contact', '/docs', '/about', '/integrations', '/share', '/portal', '/order', '/guide', '/staff', '/survey/', '/blog']
+  const publicRoutes = ['/.well-known/', '/', '/login', '/signup', '/forgot-password', '/reset-password', '/invite/accept', '/terms', '/privacy', '/contact', '/docs', '/about', '/integrations', '/share', '/portal', '/order', '/guide', '/staff', '/survey/', '/blog']
   const isPublicRoute = publicRoutes.some(route => 
     request.nextUrl.pathname === route || 
     (route !== '/' && request.nextUrl.pathname.startsWith(route))
@@ -665,6 +665,17 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
     // The guest survey load/submit. The visitor is a customer with no session;
     // the route is token-gated, rate-limited, and sanitizes every field.
     '/api/public/survey/',
+    // A connected AI assistant (lib/mcp): the MCP endpoint and its OAuth
+    // client registration, token and revocation endpoints. An assistant has
+    // no session cookie; /api/mcp accepts only a Bearer token this system
+    // issued for it (checked per request against the person, company and
+    // role), and the OAuth endpoints are rate-limited and PKCE-bound. The
+    // APPROVAL (/api/oauth/authorize) is NOT here — it needs the person's
+    // own signed-in session, two-step included.
+    '/api/mcp',
+    '/api/oauth/register',
+    '/api/oauth/token',
+    '/api/oauth/revoke',
   ]
   const isSelfAuthApi = apiSelfAuthPrefixes.some(p => request.nextUrl.pathname.startsWith(p))
 
@@ -829,6 +840,14 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
 
   // If user is not logged in and trying to access a protected page
   if (!user && !isPublicRoute && !isApiRoute) {
+    // An AI assistant's sign-in (lib/mcp): come back to the approval after
+    // logging in. Only this page carries a return address — a path on this
+    // site, read back through safeNextPath.
+    if (request.nextUrl.pathname === '/oauth/authorize') {
+      const login = new URL('/login', request.url)
+      login.searchParams.set('next', `${request.nextUrl.pathname}${request.nextUrl.search}`)
+      return NextResponse.redirect(login)
+    }
     return NextResponse.redirect(new URL('/login', request.url))
   }
 

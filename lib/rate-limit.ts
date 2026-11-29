@@ -88,6 +88,17 @@ export const RATE_LIMITS = {
     limit: 5,          // submits
     windowMs: 600000,  // per 10 minutes
   },
+  // The MCP connector's sign-in endpoints (client registration, tokens):
+  // public by nature, so held to a modest pace per client address.
+  mcpOAuth: {
+    limit: 30,
+    windowMs: 60 * 1000,
+  },
+  // The MCP endpoint itself — an assistant may make several calls a minute.
+  mcp: {
+    limit: 120,
+    windowMs: 60 * 1000,
+  },
   // The order form's look-up of the website page it was opened from
   // (/api/public/website-page). One per page load and per cart line; each
   // miss in its cache costs the website one fetch, so a script gets cut off.
