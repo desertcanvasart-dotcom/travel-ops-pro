@@ -295,6 +295,8 @@ export const MAIN_NAV: NavSection[] = [
     key: 'tours', titleKey: 'products', roles: STAFF,
     items: [
       { labelKey: 'tourTemplates', href: '/tours/manage', icon: LayoutTemplate, roles: AM, keywords: ['tours'] },
+      // What the company website says about each tour, read nightly (itinerary reader).
+      { labelKey: 'websiteTours', href: '/tours/website', icon: Globe, roles: AM, keywords: ['website', 'itinerary', '日程'] },
       { labelKey: 'readyMadePackages', href: '/tours', icon: Package, roles: STAFF, keywords: ['inventory', 'packages'] },
       { labelKey: 'pricingRules', href: '/b2b/pricing-rules', icon: Tags, roles: AM },
       { labelKey: 'extras', href: '/rates/extras', icon: Sparkles, roles: AM, keywords: ['add-ons', 'upgrades', 'options'] },

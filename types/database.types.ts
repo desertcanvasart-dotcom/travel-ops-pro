@@ -13544,6 +13544,78 @@ export interface Database {
           },
         ]
       }
+      website_tours: {
+        Row: {
+          id: string
+          org_id: string
+          tour_code: string
+          page_id: string | null
+          page_url: string | null
+          title: string | null
+          withdrawn: boolean
+          listed: boolean
+          content: Json | null
+          content_hash: string | null
+          previous_content: Json | null
+          changed_at: string | null
+          change_seen: boolean
+          problems: Json
+          read_error: string | null
+          read_failed_at: string | null
+          template_id: string | null
+          first_seen_at: string
+          last_read_at: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          org_id: string
+          tour_code: string
+          page_id?: string | null
+          page_url?: string | null
+          title?: string | null
+          withdrawn?: boolean
+          listed?: boolean
+          content?: Json | null
+          content_hash?: string | null
+          previous_content?: Json | null
+          changed_at?: string | null
+          change_seen?: boolean
+          problems?: Json
+          read_error?: string | null
+          read_failed_at?: string | null
+          template_id?: string | null
+          first_seen_at?: string
+          last_read_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          org_id?: string
+          tour_code?: string
+          page_id?: string | null
+          page_url?: string | null
+          title?: string | null
+          withdrawn?: boolean
+          listed?: boolean
+          content?: Json | null
+          content_hash?: string | null
+          previous_content?: Json | null
+          changed_at?: string | null
+          change_seen?: boolean
+          problems?: Json
+          read_error?: string | null
+          read_failed_at?: string | null
+          template_id?: string | null
+          first_seen_at?: string
+          last_read_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       whatsapp_blocked_numbers: {
         Row: {
           id: string
