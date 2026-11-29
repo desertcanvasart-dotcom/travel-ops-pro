@@ -22,6 +22,32 @@ export interface PublicPageLink {
   url: string
 }
 
+/** A footer column of links, optionally under a heading (e.g. the travel
+ *  conditions a Japanese agency must link). */
+export interface FooterColumn {
+  title: string
+  links: PublicPageLink[]
+}
+
+/** An office as the footer prints it: a heading and free lines, so the
+ *  footer can read exactly as the company's website does. */
+export interface FooterOffice {
+  label: string
+  lines: string[]
+}
+
+/** A membership / licence badge: an image and its words, optionally linked. */
+export interface FooterBadge {
+  imageUrl: string
+  lines: string[]
+  url: string
+}
+
+export interface BarPhone {
+  label: string
+  number: string
+}
+
 export interface PublicPageStyle {
   /** Header band behind the logo and phone. */
   headerBg: string
@@ -43,12 +69,40 @@ export interface PublicPageStyle {
   links: PublicPageLink[]
   /** The company's privacy policy, linked from the consent box. */
   privacyUrl: string
-  /** Small print in the footer: registration numbers, associations. */
+  /** Small print in the footer, under the logo: registration numbers. */
   footerLines: string[]
+  /** Footer link columns. Empty = the menu links, in one column. */
+  footerColumns: FooterColumn[]
+  /** The offices as the footer prints them. Empty = the company profile's
+   *  offices (the same list the documents use). */
+  footerOffices: FooterOffice[]
+  /** Licence and association badges at the foot of the office grid. */
+  footerBadges: FooterBadge[]
+  /** The copyright line; {year} becomes the current year. Empty =
+   *  "Copyright © <company name> All Rights Reserved." */
+  copyright: string
+  /** The contact bar fixed to the bottom of the screen once the visitor
+   *  scrolls (logo, phone numbers, hours, contact button), with a back-to-top
+   *  button above it. Off when it has no phone and no contact button. */
+  bar: {
+    enabled: boolean
+    phones: BarPhone[]
+    note: string
+    contactLabel: string
+    pageTopImageUrl: string
+  }
+  /** A button floating at the right edge (e.g. "search tours"): an image
+   *  that links somewhere. Both or neither. */
+  floatingLink: { imageUrl: string; url: string }
 }
 
 export const MAX_LINKS = 8
 export const MAX_FOOTER_LINES = 12
+export const MAX_FOOTER_COLUMNS = 3
+export const MAX_COLUMN_LINKS = 12
+export const MAX_FOOTER_OFFICES = 6
+export const MAX_FOOTER_BADGES = 4
+export const MAX_BAR_PHONES = 3
 
 /** The neutral look: a white header, grey rules, the app's own green
  *  buttons. What a company that has set nothing gets. */
@@ -64,6 +118,12 @@ export const DEFAULT_PUBLIC_PAGE_STYLE: PublicPageStyle = {
   links: [],
   privacyUrl: '',
   footerLines: [],
+  footerColumns: [],
+  footerOffices: [],
+  footerBadges: [],
+  copyright: '',
+  bar: { enabled: false, phones: [], note: '', contactLabel: '', pageTopImageUrl: '' },
+  floatingLink: { imageUrl: '', url: '' },
 }
 
 const HEX = /^#[0-9a-f]{6}$/i
@@ -89,6 +149,33 @@ export function safeUrl(v: unknown): string {
   }
 }
 
+const obj = (v: unknown): Record<string, unknown> =>
+  (v && typeof v === 'object' && !Array.isArray(v) ? v : {}) as Record<string, unknown>
+
+/** Lines from a list or from text (one per line), trimmed, blanks dropped. */
+function lines(v: unknown, maxLines: number, maxLen: number): string[] {
+  const raw = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\r?\n/) : []
+  const out: string[] = []
+  for (const line of raw) {
+    if (out.length >= maxLines) break
+    const t = text(line, maxLen)
+    if (t) out.push(t)
+  }
+  return out
+}
+
+function linkList(v: unknown, max: number): PublicPageLink[] {
+  const out: PublicPageLink[] = []
+  for (const row of Array.isArray(v) ? v : []) {
+    if (out.length >= max) break
+    const r = obj(row)
+    const label = text(r.label, 40)
+    const url = safeUrl(r.url)
+    if (label && url) out.push({ label, url })
+  }
+  return out
+}
+
 /** Read a stored or submitted value into a complete, safe style. Unknown
  *  input reads as the default; each bad field falls back on its own. */
 export function sanitizePublicPageStyle(input: unknown): PublicPageStyle {
@@ -96,27 +183,47 @@ export function sanitizePublicPageStyle(input: unknown): PublicPageStyle {
   if (typeof v === 'string') {
     try { v = JSON.parse(v) } catch { v = null }
   }
-  const o = (v && typeof v === 'object' && !Array.isArray(v) ? v : {}) as Record<string, unknown>
+  const o = obj(v)
   const d = DEFAULT_PUBLIC_PAGE_STYLE
 
-  const links: PublicPageLink[] = []
-  for (const row of Array.isArray(o.links) ? o.links : []) {
-    if (links.length >= MAX_LINKS) break
-    const r = (row && typeof row === 'object' ? row : {}) as Record<string, unknown>
-    const label = text(r.label, 40)
-    const url = safeUrl(r.url)
-    if (label && url) links.push({ label, url })
+  const links = linkList(o.links, MAX_LINKS)
+  const footerLines = lines(o.footerLines, MAX_FOOTER_LINES, 160)
+
+  const footerColumns: FooterColumn[] = []
+  for (const col of Array.isArray(o.footerColumns) ? o.footerColumns : []) {
+    if (footerColumns.length >= MAX_FOOTER_COLUMNS) break
+    const c = obj(col)
+    const column = { title: text(c.title, 40), links: linkList(c.links, MAX_COLUMN_LINKS) }
+    if (column.title || column.links.length) footerColumns.push(column)
   }
 
-  const footerLines: string[] = []
-  const rawLines = Array.isArray(o.footerLines)
-    ? o.footerLines
-    : typeof o.footerLines === 'string' ? o.footerLines.split(/\r?\n/) : []
-  for (const line of rawLines) {
-    if (footerLines.length >= MAX_FOOTER_LINES) break
-    const t = text(line, 160)
-    if (t) footerLines.push(t)
+  const footerOffices: FooterOffice[] = []
+  for (const row of Array.isArray(o.footerOffices) ? o.footerOffices : []) {
+    if (footerOffices.length >= MAX_FOOTER_OFFICES) break
+    const r = obj(row)
+    const office = { label: text(r.label, 60), lines: lines(r.lines, 6, 160) }
+    if (office.label || office.lines.length) footerOffices.push(office)
   }
+
+  const footerBadges: FooterBadge[] = []
+  for (const row of Array.isArray(o.footerBadges) ? o.footerBadges : []) {
+    if (footerBadges.length >= MAX_FOOTER_BADGES) break
+    const r = obj(row)
+    const badge = { imageUrl: safeUrl(r.imageUrl), lines: lines(r.lines, 5, 120), url: safeUrl(r.url) }
+    if (badge.imageUrl || badge.lines.length) footerBadges.push(badge)
+  }
+
+  const b = obj(o.bar)
+  const phones: BarPhone[] = []
+  for (const row of Array.isArray(b.phones) ? b.phones : []) {
+    if (phones.length >= MAX_BAR_PHONES) break
+    const r = obj(row)
+    const number = text(r.number, 30)
+    if (/\d/.test(number)) phones.push({ label: text(r.label, 20), number })
+  }
+  const fl = obj(o.floatingLink)
+  const flImage = safeUrl(fl.imageUrl)
+  const flUrl = safeUrl(fl.url)
 
   const contactLabel = text(o.contactLabel, 30)
   const contactUrl = safeUrl(o.contactUrl)
@@ -134,7 +241,25 @@ export function sanitizePublicPageStyle(input: unknown): PublicPageStyle {
     links,
     privacyUrl: safeUrl(o.privacyUrl),
     footerLines,
+    footerColumns,
+    footerOffices,
+    footerBadges,
+    copyright: text(o.copyright, 120),
+    bar: {
+      enabled: b.enabled === true,
+      phones,
+      note: text(b.note, 80),
+      contactLabel: text(b.contactLabel, 30),
+      pageTopImageUrl: safeUrl(b.pageTopImageUrl),
+    },
+    floatingLink: flImage && flUrl ? { imageUrl: flImage, url: flUrl } : { imageUrl: '', url: '' },
   }
+}
+
+/** The copyright line, with {year} as this year. */
+export function copyrightLine(style: PublicPageStyle, companyName: string, now: Date = new Date()): string {
+  if (style.copyright) return style.copyright.replace(/\{year\}/g, String(now.getFullYear()))
+  return companyName ? `Copyright © ${companyName} All Rights Reserved.` : ''
 }
 
 /** Black or white, whichever reads on the given background. */

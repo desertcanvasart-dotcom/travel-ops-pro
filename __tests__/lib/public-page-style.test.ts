@@ -89,3 +89,67 @@ describe('frameFromOrgRow', () => {
     expect(f.website).toBe('')
   })
 })
+
+// Operator 2026-11-29: "make the footer identical" — link columns, the
+// offices as the website prints them, badges, the copyright line, the contact
+// bar fixed to the bottom and a floating button.
+import { copyrightLine } from '@/lib/public-page-style'
+import { footerTextOf, styleFromFooterText } from '@/lib/public-page-style-text'
+
+const FULL = {
+  footerLines: ['Licence No. 123'],
+  footerColumns: [
+    { title: '', links: [{ label: 'Home', url: 'https://example.travel/' }, { label: 'Privacy', url: 'https://example.travel/privacy/' }] },
+    { title: 'Conditions', links: [{ label: '- Package tours', url: 'https://example.travel/offer/' }] },
+  ],
+  footerOffices: [
+    { label: 'Head office', lines: ['〒100-0001', 'Tokyo 1-2-3', 'TEL：03-0000-0000 FAX：03-0000-0001'] },
+    { label: 'Cairo', lines: ['Cairo', '1 Nile St'] },
+  ],
+  footerBadges: [{ imageUrl: 'https://example.travel/img/badge.png', lines: ['Member of', 'Travel Association'], url: 'https://association.example/' }],
+  copyright: 'Copyright © 2016-{year} Example All Rights Reserved.',
+  bar: { enabled: true, phones: [{ label: 'Tokyo', number: '03-0000-0000' }, { label: 'Osaka', number: '06-0000-0000' }], note: 'Open 10:00-17:00', contactLabel: 'Contact us', pageTopImageUrl: 'https://example.travel/img/top.png' },
+  floatingLink: { imageUrl: 'https://example.travel/img/search.png', url: 'https://example.travel/search' },
+}
+
+describe('the website footer', () => {
+  it('keeps every footer part as entered', () => {
+    const s = sanitizePublicPageStyle(FULL)
+    expect(s.footerColumns).toEqual(FULL.footerColumns)
+    expect(s.footerOffices).toEqual(FULL.footerOffices)
+    expect(s.footerBadges).toEqual(FULL.footerBadges)
+    expect(s.bar).toEqual(FULL.bar)
+    expect(s.floatingLink).toEqual(FULL.floatingLink)
+  })
+
+  it('drops unsafe or empty parts: a javascript: badge link, a phone with no digits, a half floating button', () => {
+    const s = sanitizePublicPageStyle({
+      footerBadges: [{ imageUrl: 'https://x.example/a.png', lines: ['A'], url: 'javascript:alert(1)' }, { imageUrl: '', lines: [] }],
+      bar: { enabled: true, phones: [{ label: 'Tokyo', number: 'call us' }] },
+      floatingLink: { imageUrl: 'https://x.example/s.png', url: '' },
+    })
+    expect(s.footerBadges).toEqual([{ imageUrl: 'https://x.example/a.png', lines: ['A'], url: '' }])
+    expect(s.bar.phones).toEqual([])
+    expect(s.floatingLink).toEqual({ imageUrl: '', url: '' })
+  })
+
+  it('a style saved before the footer fields existed reads with them empty and the bar off', () => {
+    const s = sanitizePublicPageStyle({ navBg: '#002d52', links: [{ label: 'Home', url: 'https://example.travel/' }] })
+    expect(s.footerColumns).toEqual([])
+    expect(s.footerOffices).toEqual([])
+    expect(s.bar.enabled).toBe(false)
+  })
+
+  it('copyright: {year} is this year; empty = the company name', () => {
+    const s = sanitizePublicPageStyle(FULL)
+    expect(copyrightLine(s, 'Example', new Date('2031-05-01'))).toBe('Copyright © 2016-2031 Example All Rights Reserved.')
+    expect(copyrightLine(sanitizePublicPageStyle({}), 'Example')).toBe('Copyright © Example All Rights Reserved.')
+    expect(copyrightLine(sanitizePublicPageStyle({}), '')).toBe('')
+  })
+
+  it("the Settings card's text form round-trips every list unchanged", () => {
+    const s = sanitizePublicPageStyle(FULL)
+    const back = sanitizePublicPageStyle({ ...s, ...styleFromFooterText(footerTextOf(s), s.bar) })
+    expect(back).toEqual(s)
+  })
+})

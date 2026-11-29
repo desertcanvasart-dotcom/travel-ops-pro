@@ -11,7 +11,8 @@
 
 import type { CSSProperties, ReactNode } from 'react'
 import { Phone } from 'lucide-react'
-import { textOn } from '@/lib/public-page-style'
+import { copyrightLine, textOn } from '@/lib/public-page-style'
+import FrameFloating from './FrameFloating'
 import type { PublicSiteFrame } from '@/lib/public-site-frame'
 
 const FONT = 'Arial, "Helvetica Neue", Helvetica, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif'
@@ -39,6 +40,52 @@ export default function SiteFrame({ frame, children }: { frame: PublicSiteFrame;
       ? <img src={logo} alt={frame.name || ''} className={className} />
       : frame.name ? <span className="text-xl font-bold">{frame.name}</span> : null
   )
+
+  // Footer link columns: the company's own, else the menu in one column.
+  const columns = style.footerColumns.length ? style.footerColumns : style.links.length ? [{ title: '', links: style.links }] : []
+  // Offices as the footer prints them, else the company profile's offices.
+  const offices = style.footerOffices.length
+    ? style.footerOffices
+    : frame.offices.map(o => ({
+      label: o.label,
+      lines: [
+        o.postalCode ? `〒${o.postalCode.replace(/^〒/, '')}` : '',
+        o.address,
+        [o.tel && `TEL：${o.tel}`, o.fax && `FAX：${o.fax}`].filter(Boolean).join(' '),
+      ].filter(Boolean),
+    }))
+  // The grid the website's footer has: the logo with its registration line,
+  // then each office, then the badges — two to a row, rows divided.
+  const cells: ReactNode[] = []
+  if (logo || frame.name || style.footerLines.length) {
+    cells.push(
+      <>
+        <Logo className="h-14 w-auto" />
+        {style.footerLines.map((l, i) => <p key={i} className="mt-1.5">{l}</p>)}
+      </>
+    )
+  }
+  for (const o of offices) {
+    cells.push(
+      <>
+        {o.label && <p className="mb-1"><span className="text-base border-b border-white">{o.label}</span></p>}
+        {o.lines.map((l, i) => <p key={i}>{l}</p>)}
+      </>
+    )
+  }
+  for (const b of style.footerBadges) {
+    const body = (
+      <span className="flex items-start gap-2.5">
+        {/* eslint-disable-next-line @next/next/no-img-element -- operator-supplied image on another host */}
+        {b.imageUrl && <img src={b.imageUrl} alt="" className="h-[86px] w-auto bg-white shrink-0" />}
+        <span>{b.lines.map((l, i) => <span key={i} className="block">{l}</span>)}</span>
+      </span>
+    )
+    cells.push(b.url ? <a href={b.url} target="_blank" rel="noopener noreferrer">{body}</a> : body)
+  }
+  const rows: ReactNode[][] = []
+  for (let i = 0; i < cells.length; i += 2) rows.push(cells.slice(i, i + 2))
+  const copyright = copyrightLine(style, frame.name)
 
   return (
     <div style={vars} className="min-h-screen flex flex-col" data-testid="site-frame">
@@ -93,40 +140,33 @@ export default function SiteFrame({ frame, children }: { frame: PublicSiteFrame;
         <div className="max-w-[1140px] mx-auto bg-white min-h-full">{children}</div>
       </main>
 
-      <footer style={{ background: style.navBg, color: navText }} className="text-sm">
-        <div className="max-w-[1140px] mx-auto px-4 py-8 grid gap-8 md:grid-cols-[minmax(0,220px)_1fr]">
-          {style.links.length > 0 && (
-            <ul className="grid grid-cols-2 md:grid-cols-1 gap-y-2 gap-x-4 font-semibold">
-              {style.links.map((l, i) => <li key={i}><a href={l.url} className="hover:underline">{l.label}</a></li>)}
-            </ul>
+      <footer style={{ background: style.navBg, color: navText, marginBottom: style.bar.enabled ? 95 : 0 }}>
+        <div className="max-w-[1140px] mx-auto px-4 pt-6 pb-8 flex flex-col md:flex-row gap-8">
+          {columns.length > 0 && (
+            <nav aria-label="サイトメニュー" className="flex gap-8 md:w-[36%] shrink-0">
+              {columns.map((col, i) => (
+                <ul key={i} className="space-y-2 text-[15px] font-bold">
+                  {col.title && <li>{col.title}</li>}
+                  {col.links.map((l, j) => <li key={j}><a href={l.url} className="hover:underline">{l.label}</a></li>)}
+                </ul>
+              ))}
+            </nav>
           )}
-          <div className="space-y-4 md:col-start-2">
-            <Logo className="h-10 w-auto" />
-            {frame.offices.length > 0 && (
-              <ul className="grid gap-4 sm:grid-cols-2 text-xs leading-relaxed">
-                {frame.offices.map((o, i) => (
-                  <li key={i}>
-                    {o.label && <p className="font-semibold underline underline-offset-2">{o.label}</p>}
-                    {o.postalCode && <p>〒{o.postalCode.replace(/^〒/, '')}</p>}
-                    {o.address && <p>{o.address}</p>}
-                    {(o.tel || o.fax) && <p>{o.tel && `TEL：${o.tel}`}{o.tel && o.fax && ' '}{o.fax && `FAX：${o.fax}`}</p>}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {style.footerLines.length > 0 && (
-              <ul className="text-xs leading-relaxed opacity-90">
-                {style.footerLines.map((l, i) => <li key={i}>{l}</li>)}
-              </ul>
-            )}
-          </div>
+          {cells.length > 0 && (
+            <div className="flex-1 text-sm">
+              {rows.map((row, i) => (
+                <div key={i} className={`grid sm:grid-cols-2 gap-x-6 py-2.5 ${i < rows.length - 1 ? 'border-b-2 border-white' : ''}`}>
+                  {row.map((cell, j) => <div key={j} className="my-2.5">{cell}</div>)}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-        {frame.name && (
-          <p className="text-center text-xs py-3" style={{ background: style.headerBg, color: textOn(style.headerBg) }}>
-            Copyright © {frame.name} All Rights Reserved.
-          </p>
+        {copyright && (
+          <p className="text-center text-[15px] py-4 px-2" style={{ background: style.headerBg, color: textOn(style.headerBg) }}>{copyright}</p>
         )}
       </footer>
+      <FrameFloating style={style} logoUrl={logo} name={frame.name} contactUrl={style.contactUrl} />
     </div>
   )
 }
