@@ -453,6 +453,39 @@ function OrderForm() {
           </label>
         </div>
 
+        {/* 個人情報の取扱い — first, as on the company's own website form: the
+            policy in full (Settings → Company → Public order page look), then
+            同意する. Without a policy text, a short sentence and the link. */}
+        <Block title="個人情報の取扱いについて">
+          <div className="p-4 space-y-3 text-sm text-gray-800 leading-relaxed">
+            {frameInfo.privacyText ? (
+              <div
+                role="region"
+                aria-label="個人情報の取扱いについて"
+                tabIndex={0}
+                className="max-h-[300px] overflow-y-auto border border-[#ccc] bg-white px-3 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap break-words focus:outline-none focus:ring-1 focus:ring-[var(--pp-nav)]"
+                data-testid="privacy-text"
+              >
+                <Linked text={frameInfo.privacyText} />
+              </div>
+            ) : (
+              <p>
+                お客様からいただいた個人情報は、航空券・ホテル・ツアーなどのご予約・手配およびご連絡のために使用し、
+                業務上必要な範囲内において運送・宿泊機関等および手配代行者に提供いたします。
+              </p>
+            )}
+            {frameInfo.privacyUrl && (
+              <p className="text-xs">
+                <a href={frameInfo.privacyUrl} target="_blank" rel="noopener noreferrer" className="underline font-semibold" style={{ color: 'var(--pp-nav)' }}>個人情報の取扱いについて（ウェブサイト）</a>
+              </p>
+            )}
+            <label className="flex items-center justify-center gap-2 py-2 bg-[#efefef] border border-[#ccc] text-[15px] font-semibold cursor-pointer">
+              <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} className="w-5 h-5 accent-[var(--pp-nav)]" />
+              同意する<Req />
+            </label>
+          </div>
+        </Block>
+
         {mode === 'optional' && (
           <Block title="お申込みのオプショナルツアー">
             <div className="p-4 space-y-4">
@@ -692,21 +725,6 @@ function OrderForm() {
           </div>
         </Block>
 
-        <Block title="個人情報の取扱いについて">
-          <div className="p-4 space-y-3 text-sm text-gray-800 leading-relaxed">
-            <p>
-              お客様からいただいた個人情報は、航空券・ホテル・ツアーなどのご予約・手配およびご連絡のために使用し、
-              業務上必要な範囲内において運送・宿泊機関等および手配代行者に提供いたします。
-              {frameInfo.privacyUrl && (<>
-                {' '}詳しくは<a href={frameInfo.privacyUrl} target="_blank" rel="noopener noreferrer" className="underline font-semibold" style={{ color: 'var(--pp-nav)' }}>個人情報の取扱いについて</a>をご確認ください。
-              </>)}
-            </p>
-            <label className="flex items-center justify-center gap-2 py-2 bg-[#efefef] border border-[#ccc] text-[15px] font-semibold cursor-pointer">
-              <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} className="w-5 h-5 accent-[var(--pp-nav)]" />
-              同意する<Req />
-            </label>
-          </div>
-        </Block>
 
         <div className="text-center pt-2">
           <button type="submit" disabled={busy} className={primaryBtn}>入力内容の確認</button>
@@ -729,4 +747,24 @@ function FareHint({ fare, date, hasFares, childPercent, infantJpy }: { fare?: nu
     )
   }
   return <p className="text-xs text-amber-700 mt-1">この日は出発設定がありません。ご希望の場合はご要望欄にご記入ください。</p>
+}
+
+/** Text with its email addresses and web links made clickable ("mailto:" in
+ *  the text is shown as the bare address). Everything else stays text. */
+function Linked({ text }: { text: string }) {
+  const parts = text.split(/((?:mailto:)?[\w.+-]+@[\w-]+(?:\.[\w-]+)+|https?:\/\/[^\s　）)]+)/g)
+  return (
+    <>
+      {parts.map((part, i) => {
+        if (i % 2 === 0) return part
+        const email = part.replace(/^mailto:/, '')
+        const href = part.startsWith('http') ? part : `mailto:${email}`
+        return (
+          <a key={i} href={href} className="underline" style={{ color: 'var(--pp-nav)' }} {...(part.startsWith('http') ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
+            {part.startsWith('http') ? part : email}
+          </a>
+        )
+      })}
+    </>
+  )
 }

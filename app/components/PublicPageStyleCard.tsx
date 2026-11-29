@@ -172,6 +172,12 @@ export default function PublicPageStyleCard() {
         </label>
       </div>
 
+      <label className="block text-sm">
+        <span className="block text-gray-700 mb-1">{t('privacyText')}</span>
+        <textarea disabled={readOnly} value={style.privacyText} onChange={e => set('privacyText', e.target.value)} rows={8} maxLength={8000} className={`${field} text-xs`} data-testid="privacy-text-input" />
+        <span className="block text-xs text-gray-500 mt-1">{t('privacyTextHelp')}</span>
+      </label>
+
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <span className="text-sm text-gray-700">{t('links')}</span>
