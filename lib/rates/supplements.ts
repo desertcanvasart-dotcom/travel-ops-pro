@@ -1,8 +1,17 @@
 // ============================================
 // Supplements on a hotel or cruise rate
 // ============================================
-// A supplement is an extra a property charges PER PERSON PER NIGHT on top of
-// the room: a view, a floor, a meal plan, a deck. Which supplements exist is
+// A supplement is an extra a property charges per night on top of the room:
+// a view, a floor, a meal plan, a deck. Each supplement on a rate is charged
+// ONE of two ways, the operator's pick per supplement per property
+// (operator, 2026-11-29 — "options, not only one"):
+//   * PER PERSON per night (the default, and every supplement before then):
+//     each traveller pays it, a single the same as a person sharing.
+//   * PER ROOM per night: one price for the room however many sleep in it —
+//     a floor or a view many contracts price this way. The party pays it once
+//     per room the rooming rule gives it (lib/pricing/rooming.ts).
+// The room rate itself stays per person (pp_double, single supplement,
+// triple reduction); only the supplement has the choice. Which supplements exist is
 // the agency's own list — Settings → Vocabulary → Hotel supplements (kind
 // `hotel_supplement`) and Cruise supplements (`cruise_supplement`). Nothing
 // here knows a single supplement by name.
@@ -27,9 +36,20 @@
 import { KEY_PATTERN } from '@/lib/vocabulary'
 import { periodRatesFor, SUPPLEMENT_FIELD, type RateSeasonEntity } from './rate-seasons'
 
+/** How a supplement is charged: per person per night, or per room per night. */
+export type SupplementPer = 'person' | 'room'
+
 export interface RateSupplement {
   key: string
   name: string
+  /** Absent = 'person' (every supplement stored before 2026-11-29). Stored
+   *  only when 'room', so a per-person list reads exactly as it always has. */
+  per?: SupplementPer
+}
+
+/** The basis a stored supplement is charged on. */
+export function supplementPer(s: { per?: unknown } | null | undefined): SupplementPer {
+  return s?.per === 'room' ? 'room' : 'person'
 }
 
 export type SupplementSuffix = 'eur' | 'non_eur'
@@ -57,7 +77,7 @@ export function sanitizeSupplements(input: unknown): RateSupplement[] {
     if (!KEY_PATTERN.test(key) || seen.has(key)) continue
     seen.add(key)
     const name = typeof s.name === 'string' && s.name.trim() ? s.name.trim().slice(0, 80) : key
-    out.push({ key, name })
+    out.push(s.per === 'room' ? { key, name, per: 'room' } : { key, name })
   }
   return out
 }
@@ -83,14 +103,17 @@ export interface ResolvedSupplement {
   /** The agency's word as stored on the rate, or the key when the rate
    *  does not carry the supplement at all. */
   name: string
-  /** Per person, this night. 0 = the rate carries no price for it. */
+  /** This night's price — per person, or per ROOM when `per` is 'room'.
+   *  0 = the rate carries no price for it. */
   night: number
+  /** How `night` is charged. 'person' for a key the rate does not carry. */
+  per: SupplementPer
   /** Whether the rate lists this supplement at all. */
   carried: boolean
 }
 
-/** What one night of each requested supplement costs on this rate row, per
- *  person, at the period the travel date falls in. A key the row does not
+/** What one night of each requested supplement costs on this rate row — per
+ *  person or per room, as the rate says — at the period the travel date falls in. A key the row does not
  *  carry, or carries with no price, resolves to 0 with `carried` telling the
  *  two apart — the caller prices both as a hole, with a different message. */
 export function resolveSupplementsForDate(
@@ -100,7 +123,7 @@ export function resolveSupplementsForDate(
   travelDate: string | null | undefined,
   keys: readonly string[]
 ): ResolvedSupplement[] {
-  const carried = new Map(supplementsForRow(row).map(s => [s.key, s.name]))
+  const carried = new Map(supplementsForRow(row).map(s => [s.key, s]))
   // The night's own period; with no travel date, the FIRST period. A date no
   // period covers has no price — the same rule as the room itself
   // (rate-seasons periodRatesFor), so the supplement is a hole, not free and
@@ -111,8 +134,9 @@ export function resolveSupplementsForDate(
     const value = Number(rates[supplementField(key, suffix)])
     return {
       key,
-      name: carried.get(key) ?? key,
+      name: carried.get(key)?.name ?? key,
       night: carried.has(key) && Number.isFinite(value) && value > 0 ? value : 0,
+      per: supplementPer(carried.get(key)),
       carried: carried.has(key),
     }
   })

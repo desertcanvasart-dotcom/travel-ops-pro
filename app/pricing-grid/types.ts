@@ -194,6 +194,9 @@ export interface SelectedItem {
    *  priced PER PERSON PER NIGHT on top of the room. Its rateId is
    *  `<propertyId>#supp:<key>`, so a reloaded save is recognised too. */
   supplementKey?: string
+  /** 'room' = the supplement is priced PER ROOM per night (a floor, a view):
+   *  paid once per room the rooming rule gives the party. Absent = per person. */
+  supplementPer?: 'room'
   /** The dated periods of the picked rate, each with its own price. The day
    *  is priced by the one covering its date — a date no period covers has NO
    *  rate, the same rule the auto engine applies to a hotel night. */
@@ -329,6 +332,8 @@ export interface GridSupplement {
   name: string
   rateEur: number
   rateNonEur: number
+  /** 'room' = per room per night; absent = per person per night. */
+  per?: 'room'
 }
 
 /** The selected-item id of a supplement riding on a property pick. */
@@ -337,6 +342,9 @@ export const isSupplementItem = (item: { rateId: string; supplementKey?: string 
   Boolean(item.supplementKey) || item.rateId.includes('#supp:')
 /** The grid's single-supplement add-on under a hotel pick (SlotRow `${id}_supp`). */
 export const isSingleSupplementItem = (item: { rateId: string }) => item.rateId.endsWith('_supp')
+/** A supplement priced per room per night, not per person. */
+export const isPerRoomSupplementItem = (item: { rateId: string; supplementKey?: string; supplementPer?: string }) =>
+  isSupplementItem(item) && item.supplementPer === 'room'
 
 export interface AllRates {
   route: RateOption[]

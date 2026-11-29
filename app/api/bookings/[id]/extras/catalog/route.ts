@@ -183,7 +183,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       item_id: `accommodation_supplement:${u.rowId}:${u.key}`,
       kind: 'upgrade',
       title: `${u.name} — ${u.propertyName}`,
-      subtitle: `${u.entity === 'cruise' ? 'cruise' : 'hotel'} supplement [${u.key}] · ${u.nights} night${u.nights === 1 ? '' : 's'} · per person for the stay`,
+      subtitle: `${u.entity === 'cruise' ? 'cruise' : 'hotel'} supplement [${u.key}] · ${u.nights} night${u.nights === 1 ? '' : 's'} · ${u.per === 'room' ? (u.entity === 'cruise' ? 'per cabin' : 'per room') : 'per person'} for the stay`,
       supplier_id: u.supplierId,
       ...priced,
       price_note: u.costPerPerson == null ? u.basis : `${u.basis}, ${priced.price_note}`,

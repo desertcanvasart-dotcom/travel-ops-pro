@@ -70,6 +70,7 @@ const unpriced = (item: SelectedItem): SelectedItem => ({
   rateEur: 0,
   rateNonEur: 0,
   ...(item.supplementKey ? { supplementKey: item.supplementKey } : {}),
+  ...(item.supplementPer === 'room' ? { supplementPer: 'room' as const } : {}),
   ...(item.tipRole ? { tipRole: item.tipRole } : {}),
   ...(item.serviceId ? { serviceId: item.serviceId } : {}),
 })
@@ -81,6 +82,7 @@ const keptSaved = (item: SelectedItem): SelectedItem => ({
   rateEur: Number(item.rateEur) || 0,
   rateNonEur: Number(item.rateNonEur) || 0,
   ...(item.supplementKey ? { supplementKey: item.supplementKey } : {}),
+  ...(item.supplementPer === 'room' ? { supplementPer: 'room' as const } : {}),
   ...(item.tipRole ? { tipRole: item.tipRole } : {}),
   ...(item.serviceId ? { serviceId: item.serviceId } : {}),
   savedPrice: true,
@@ -104,6 +106,7 @@ function resolveItem(slotId: string, item: SelectedItem, options: RateOption[], 
       rateEur: supp.rateEur,
       rateNonEur: supp.rateNonEur,
       supplementKey: key,
+      ...(supp.per === 'room' ? { supplementPer: 'room' as const } : {}),
       ...(supp.periods ? { periods: supp.periods } : {}),
     }
   }

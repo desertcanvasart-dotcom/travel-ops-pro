@@ -311,7 +311,8 @@ export default function RateSeasonsEditor({
             ))}
 
             {/* The agency's supplements this rate carries — a view, a deck, a
-                meal plan — priced per person per night, per passport group,
+                meal plan — priced per night, per person or per room as each
+                supplement says, per passport group,
                 in THIS period. Blank prices as a hole, never as free. */}
             {supplements.length > 0 && (
               <div className="mb-2 last:mb-0" data-testid="period-supplements">
@@ -319,7 +320,10 @@ export default function RateSeasonsEditor({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2">
                   {supplements.map(supp => (
                     <div key={supp.key} className="grid grid-cols-[1fr_auto_auto] items-center gap-2">
-                      <span className="text-[11px] text-gray-600 truncate" title={supp.name}>{supp.name}</span>
+                      <span className="text-[11px] text-gray-600 truncate" title={supp.name}>
+                        {supp.name}
+                        <span className="text-gray-400"> · {supp.per === 'room' ? (entity === 'cruise' ? tSupp('perCabin') : tSupp('perRoom')) : tSupp('perPerson')}</span>
+                      </span>
                       {(['eur', 'non_eur'] as const).map(suffix => {
                         const field = supplementField(supp.key, suffix)
                         return (

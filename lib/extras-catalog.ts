@@ -29,7 +29,7 @@
 
 import { usableRate } from '@/lib/pricing/usable-rate'
 import { roundToCurrency } from '@/lib/currency-totals'
-import { resolveSupplementsForDate, supplementsForRow } from '@/lib/rates/supplements'
+import { resolveSupplementsForDate, supplementsForRow, supplementPer, type SupplementPer } from '@/lib/rates/supplements'
 import type { RateSeasonEntity } from '@/lib/rates/rate-seasons'
 
 //   ACCOMMODATION     the supplements the trip's OWN hotels and ship carry
@@ -211,7 +211,10 @@ export interface SupplementUpgrade {
   supplierId: string | null
   rateCurrency: string | null
   nights: number
-  /** Per person for the whole stay, in the rate's currency. Null = a night
+  /** How the property charges it: per person, or per room (once per room). */
+  per: SupplementPer
+  /** Per person — or per ROOM when `per` is 'room' — for the whole stay, in
+   *  the rate's currency. Null = a night
    *  the property has no price for — a hole, never a free night. */
   costPerPerson: number | null
   /** Which passport rate the cost came from, or why it could not be priced. */
@@ -219,8 +222,8 @@ export interface SupplementUpgrade {
 }
 
 /**
- * Every supplement the trip's properties carry, priced per person for the
- * stay: each night at its own period, non-EUR passport rate first (the one
+ * Every supplement the trip's properties carry, priced for the stay — per
+ * person, or per room for one the property prices per room: each night at its own period, non-EUR passport rate first (the one
  * most of this operator's travellers pay — the same choice entranceFeeBasis
  * makes, and said out loud), EUR when that is the only one entered. A night
  * with no price under either leaves the item unpriced with the reason.
@@ -249,6 +252,7 @@ export function supplementUpgrades(stays: readonly PropertyStay[]): SupplementUp
         supplierId: typeof stay.row.supplier_id === 'string' ? stay.row.supplier_id : null,
         rateCurrency: typeof stay.row.rate_currency === 'string' && stay.row.rate_currency ? stay.row.rate_currency : null,
         nights: stay.dates.length,
+        per: supplementPer(supp),
         costPerPerson: unpriced === 0 ? Math.round(nights.reduce((a, b) => a + b, 0) * 100) / 100 : null,
         basis: unpriced === 0
           ? `${basis}, ${stay.dates.length} night${stay.dates.length === 1 ? '' : 's'} at each night's period`

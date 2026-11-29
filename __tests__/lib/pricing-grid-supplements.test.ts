@@ -98,3 +98,33 @@ describe('save and reload', () => {
     expect(calculateDay(d, cfg({ pax: 2 })).perPersonTotal).toBe(100)
   })
 })
+
+// Operator 2026-11-29: a supplement is per person OR per room. A per-room one
+// (a floor, a view) is paid once per room the rooming rule gives the party.
+describe('per-room supplements', () => {
+  const FLOOR = item({ rateId: supplementItemId('h1', 'upper_floor'), name: 'Upper Floor (supplement)', rateEur: 30, rateNonEur: 30, supplementKey: 'upper_floor', supplementPer: 'room' })
+  const CABIN_VIEW = item({ rateId: supplementItemId('c1', 'balcony'), name: 'Balcony (supplement)', rateEur: 50, rateNonEur: 50, supplementKey: 'balcony', supplementPer: 'room' })
+
+  it.each([[1, 1], [2, 1], [3, 1], [4, 2], [5, 2]])('single quote: %i pax pay it for %i room', (pax, rooms) => {
+    const r = calculateDay(day([slot('accommodation', [HOTEL, FLOOR])]), cfg({ pax }))
+    expect(r.perPersonTotal).toBe(80)
+    expect(r.dailyTotal).toBe(80 * pax + 30 * rooms)
+  })
+
+  it('a per-cabin cruise supplement too', () => {
+    const r = calculateDay(day([slot('cruise', [SHIP, CABIN_VIEW, DECK])]), cfg({ pax: 4 }))
+    expect(r.perPersonTotal).toBe(230)
+    expect(r.dailyTotal).toBe(230 * 4 + 50 * 2)
+  })
+
+  it('pax-range sheet: once per room at every count, and the leader pays a whole room', () => {
+    const tierIndex = buildTransportTierIndex([])
+    const days = [day([slot('accommodation', [HOTEL, FLOOR])])]
+    const r = calculatePaxRange(days, cfg(), tierIndex, { paxFrom: 1, paxTo: 5 })
+    const rooms: Record<number, number> = { 1: 1, 2: 1, 3: 1, 4: 2, 5: 2 }
+    for (const row of r.paxPricing) {
+      expect(row.withoutLeader.totalCost).toBe(80 * row.numPax + 30 * rooms[row.numPax])
+      expect(row.withLeader.tourLeaderCost).toBe(80 + 30)
+    }
+  })
+})

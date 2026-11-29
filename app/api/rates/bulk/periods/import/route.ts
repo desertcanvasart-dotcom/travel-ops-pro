@@ -79,8 +79,14 @@ export async function POST(request: NextRequest) {
       ? await vocabularyItemsForCurrentOrg(entity === 'accommodation' ? 'hotel_supplement' : 'cruise_supplement')
       : []
     const vocabLabel = new Map(vocabulary.map(v => [v.key, v.label]))
-    const supplementsFor = (key: string): RateSupplement[] =>
-      sanitizeSupplements((supplementsByKey.get(key) ?? []).map(s => ({ key: s.key, name: vocabLabel.get(s.key) ?? s.name })))
+    // The sheet carries prices only; how each supplement is charged (per
+    // person / per room) is kept from the rate as it stands.
+    const supplementsFor = (key: string): RateSupplement[] => {
+      const perNow = new Map(supplementsForRow(existingByKey.get(key)).map(s => [s.key, s.per]))
+      return sanitizeSupplements((supplementsByKey.get(key) ?? []).map(s => ({
+        key: s.key, name: vocabLabel.get(s.key) ?? s.name, per: perNow.get(s.key),
+      })))
+    }
 
     if (byKey.size === 0) {
       return NextResponse.json({

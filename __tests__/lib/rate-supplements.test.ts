@@ -77,19 +77,19 @@ describe('resolveSupplementsForDate', () => {
   it('prices each requested key at the night\'s own period, per passport group', () => {
     const [low] = resolveSupplementsForDate(hotel, 'accommodation', true, '2026-07-15', ['view_nile'])
     const [high] = resolveSupplementsForDate(hotel, 'accommodation', false, '2026-11-10', ['view_nile'])
-    expect(low).toEqual({ key: 'view_nile', name: 'Nile View', night: 15, carried: true })
+    expect(low).toEqual({ key: 'view_nile', name: 'Nile View', night: 15, per: 'person', carried: true })
     expect(high.night).toBe(30)
   })
 
   it('a carried supplement with a blank price is 0 and carried — an unpriced hole, not free', () => {
     const [hb] = resolveSupplementsForDate(hotel, 'accommodation', true, '2026-07-15', ['half_board'])
-    expect(hb).toEqual({ key: 'half_board', name: 'Half Board', night: 0, carried: true })
+    expect(hb).toEqual({ key: 'half_board', name: 'Half Board', night: 0, per: 'person', carried: true })
   })
 
   it('a key the rate does not carry is 0 and not carried, even if a stray price exists', () => {
     const row = { ...hotel, seasons: [{ ...hotel.seasons[0], rates: { ...hotel.seasons[0].rates, 'supp:view_sea:eur': 40 } }] }
     const [sea] = resolveSupplementsForDate(row, 'accommodation', true, '2026-07-15', ['view_sea'])
-    expect(sea).toEqual({ key: 'view_sea', name: 'view_sea', night: 0, carried: false })
+    expect(sea).toEqual({ key: 'view_sea', name: 'view_sea', night: 0, per: 'person', carried: false })
   })
 
   it('with no travel date reads the FIRST period; a date no period covers has no price', () => {
@@ -110,5 +110,28 @@ describe('sanitizeSupplementKeys — what a programme day asks for', () => {
     expect(sanitizeSupplementKeys(['view_nile', 'view_nile', 'Upper Floor', 3, 'half_board'])).toEqual(['view_nile', 'half_board'])
     expect(sanitizeSupplementKeys([])).toBeUndefined()
     expect(sanitizeSupplementKeys('view_nile')).toBeUndefined()
+  })
+})
+
+describe('per person or per room (operator 2026-11-29)', () => {
+  it('keeps per: room, drops any other value (per person is the default, stored as nothing)', () => {
+    expect(sanitizeSupplements([
+      { key: 'upper_floor', name: 'Upper Floor', per: 'room' },
+      { key: 'view_nile', name: 'Nile View', per: 'person' },
+      { key: 'half_board', name: 'Half Board', per: 'nonsense' },
+    ])).toEqual([
+      { key: 'upper_floor', name: 'Upper Floor', per: 'room' },
+      { key: 'view_nile', name: 'Nile View' },
+      { key: 'half_board', name: 'Half Board' },
+    ])
+  })
+
+  it('resolves a per-room supplement with its price for the ROOM', () => {
+    const row = {
+      supplements: [{ key: 'upper_floor', name: 'Upper Floor', per: 'room' }],
+      seasons: [{ name: 'All', from: '2026-01-01', to: '2026-12-31', rates: { pp_double_eur: 90, 'supp:upper_floor:eur': 30 } }],
+    }
+    const [r] = resolveSupplementsForDate(row, 'accommodation', true, '2026-05-01', ['upper_floor'])
+    expect(r).toEqual({ key: 'upper_floor', name: 'Upper Floor', night: 30, per: 'room', carried: true })
   })
 })
