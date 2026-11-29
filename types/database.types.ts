@@ -229,6 +229,135 @@ export interface Database {
           },
         ]
       }
+      mcp_connections: {
+        Row: {
+          id: string
+          org_id: string
+          user_id: string
+          client_id: string
+          client_name: string | null
+          scope: string
+          created_at: string
+          last_used_at: string | null
+          revoked_at: string | null
+        }
+        Insert: {
+          id?: string
+          org_id: string
+          user_id: string
+          client_id: string
+          client_name?: string | null
+          scope: string
+          created_at?: string
+          last_used_at?: string | null
+          revoked_at?: string | null
+        }
+        Update: {
+          id?: string
+          org_id?: string
+          user_id?: string
+          client_id?: string
+          client_name?: string | null
+          scope?: string
+          created_at?: string
+          last_used_at?: string | null
+          revoked_at?: string | null
+        }
+        Relationships: []
+      }
+      mcp_oauth_clients: {
+        Row: {
+          id: string
+          client_id: string
+          client_name: string | null
+          redirect_uris: string[]
+          created_at: string
+          last_used_at: string | null
+        }
+        Insert: {
+          id?: string
+          client_id: string
+          client_name?: string | null
+          redirect_uris: string[]
+          created_at?: string
+          last_used_at?: string | null
+        }
+        Update: {
+          id?: string
+          client_id?: string
+          client_name?: string | null
+          redirect_uris?: string[]
+          created_at?: string
+          last_used_at?: string | null
+        }
+        Relationships: []
+      }
+      mcp_oauth_codes: {
+        Row: {
+          code_hash: string
+          connection_id: string
+          redirect_uri: string
+          code_challenge: string
+          resource: string | null
+          expires_at: string
+          used_at: string | null
+          created_at: string
+        }
+        Insert: {
+          code_hash: string
+          connection_id: string
+          redirect_uri: string
+          code_challenge: string
+          resource?: string | null
+          expires_at: string
+          used_at?: string | null
+          created_at?: string
+        }
+        Update: {
+          code_hash?: string
+          connection_id?: string
+          redirect_uri?: string
+          code_challenge?: string
+          resource?: string | null
+          expires_at?: string
+          used_at?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
+      mcp_oauth_tokens: {
+        Row: {
+          id: string
+          token_hash: string
+          kind: string
+          connection_id: string
+          resource: string | null
+          expires_at: string
+          revoked_at: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          token_hash: string
+          kind: string
+          connection_id: string
+          resource?: string | null
+          expires_at: string
+          revoked_at?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          token_hash?: string
+          kind?: string
+          connection_id?: string
+          resource?: string | null
+          expires_at?: string
+          revoked_at?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
       supplier_document_number_counters: {
         Row: {
           org_id: string

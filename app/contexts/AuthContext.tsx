@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import { User } from '@supabase/supabase-js'
 import { createClient } from '@/app/supabase'
 import { useRouter } from 'next/navigation'
+import { safeNextPath } from '@/lib/auth/two-factor'
 
 interface UserProfile {
   id: string
@@ -93,6 +94,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     })
     
     if (error) throw error
+    // A return address on this site (an AI assistant's sign-in approval,
+    // /oauth/authorize): a full load, so the middleware sees the new session
+    // and can ask for the two-step code first. Otherwise the dashboard.
+    const next = safeNextPath(new URLSearchParams(window.location.search).get('next'))
+    if (next !== '/dashboard') { window.location.assign(next); return }
     router.push('/dashboard')
   }
 

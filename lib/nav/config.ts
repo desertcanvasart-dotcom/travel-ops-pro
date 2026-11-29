@@ -372,6 +372,8 @@ export const SETTINGS_NAV: SettingsGroup[] = [
       { labelKey: 'accounting', descKey: 'accounting', href: '/settings/accounting', icon: LinkIcon, roles: AM, adminEdits: true, keywords: ['xero', 'quickbooks', 'integrations'] },
       { labelKey: 'partnerIntegrations', descKey: 'partnerIntegrations', href: '/settings/integrations', icon: Plug, roles: AM, adminEdits: true, keywords: ['api key', 'integrations'] },
       { labelKey: 'activityLog', descKey: 'activityLog', href: '/settings/activity-log', icon: ScrollText, roles: AM, match: ['/activity'], keywords: ['audit'] },
+      // AI assistants connected to the company (MCP, read only) — lib/mcp.
+      { labelKey: 'aiConnections', descKey: 'aiConnections', href: '/settings/ai-connections', icon: Bot, roles: AM, keywords: ['mcp', 'claude', 'connector', 'ai'] },
     ],
   },
   {

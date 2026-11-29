@@ -296,6 +296,7 @@
     "capacity": "稼働状況",
     "integrations": "外部連携",
     "departments": "部署",
+    "aiConnections": "AI連携",
     "activityLog": "操作ログ",
     "seasonalPremiums": "季節料金",
     "commissionRates": "コミッション",
@@ -9468,6 +9469,7 @@
       "staffDirectory": "仕事を割り当てる人：事務所スタッフ、ガイド、ドライバー（ログインの有無を問わず）。",
       "accounting": "会社のXeroまたはQuickBooksとの接続。",
       "partnerIntegrations": "予約を送ってくるパートナーのプラットフォーム。",
+      "aiConnections": "会社に接続したAIアシスタント（読み取りのみ・全操作を記録）",
       "activityLog": "すべての変更：誰が、いつ、何を。",
       "pricingDefaults": "新しい見積もりの自分の既定値：ランク、マージン、通貨。旅程ごとに変更できます。",
       "seasonalPremiums": "自社の繁忙日と、その日に上乗せする料金。",
@@ -9539,5 +9541,26 @@
     "asOnWebsite": "現在のウェブサイトの内容",
     "overnight": "宿泊地",
     "hotels": "ホテル"
+  },
+  "aiConnections": {
+    "title": "AI連携",
+    "subtitle": "会社に接続しているAIアシスタント（例：Claudeのカスタムコネクタ）です。予約・出発・見積・顧客・タスクを読み取れますが、変更や送信は一切できません。すべての操作はアクティビティログに記録されます。",
+    "address": "コネクタのアドレス：",
+    "howTo": "アシスタント側でこのアドレスをカスタムコネクタとして追加すると、このシステムへのログインと読み取り専用アクセスの承認を求められます。",
+    "pending": "AIアシスタントを接続するには、データベースの更新（migration 20270129）が必要です。",
+    "loading": "読み込み中…",
+    "loadFailed": "接続を読み込めませんでした",
+    "empty": "接続しているAIアシスタントはありません。",
+    "colApp": "アプリ",
+    "colPerson": "接続した人",
+    "colAccess": "アクセス",
+    "colConnected": "接続日時",
+    "colLastUsed": "最終利用",
+    "accessRead": "読み取りのみ",
+    "unnamedApp": "AIアシスタント",
+    "disconnect": "接続を解除",
+    "disconnectedOn": "{when}に解除",
+    "disconnectFailed": "接続を解除できませんでした",
+    "confirmDisconnect": "{app}の接続を解除しますか？すぐに使えなくなり、再度使うには承認し直す必要があります。"
   }
 }

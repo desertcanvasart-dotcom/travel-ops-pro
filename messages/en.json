@@ -296,6 +296,7 @@
     "capacity": "Capacity",
     "integrations": "Integrations",
     "departments": "Departments",
+    "aiConnections": "AI connections",
     "activityLog": "Activity Log",
     "seasonalPremiums": "Seasonal Premiums",
     "commissionRates": "Commissions",
@@ -8883,6 +8884,7 @@
       "staffDirectory": "The people work is assigned to: office staff, guides and drivers, with or without a login.",
       "accounting": "The company's Xero or QuickBooks connection.",
       "partnerIntegrations": "Partner platforms that send you bookings.",
+      "aiConnections": "Assistants connected to the company: read only, every request logged.",
       "activityLog": "Every change: who, when and what.",
       "pricingDefaults": "Your own defaults for new quotes: tier, margin and currency. Each itinerary can still override them.",
       "seasonalPremiums": "Your own peak dates, and the premium you charge on them.",
@@ -8954,5 +8956,26 @@
     "asOnWebsite": "As on the website now",
     "overnight": "宿泊地",
     "hotels": "Hotels"
+  },
+  "aiConnections": {
+    "title": "AI connections",
+    "subtitle": "AI assistants connected to the company — for example Claude, as a custom connector. They can read bookings, departures, quotes, clients and tasks, and never change or send anything. Every request is in the Activity log.",
+    "address": "Connector address:",
+    "howTo": "In the assistant, add a custom connector with this address; it will ask you to sign in here and approve read-only access.",
+    "pending": "This needs a database update (migration 20270129) before an assistant can connect.",
+    "loading": "Loading…",
+    "loadFailed": "Could not load the connections",
+    "empty": "No AI assistant is connected.",
+    "colApp": "App",
+    "colPerson": "Connected by",
+    "colAccess": "Access",
+    "colConnected": "Connected",
+    "colLastUsed": "Last used",
+    "accessRead": "Read only",
+    "unnamedApp": "AI assistant",
+    "disconnect": "Disconnect",
+    "disconnectedOn": "Disconnected {when}",
+    "disconnectFailed": "Could not disconnect",
+    "confirmDisconnect": "Disconnect {app}? It will stop working at once and must be approved again to come back."
   }
 }
