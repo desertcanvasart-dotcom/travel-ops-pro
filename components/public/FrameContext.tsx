@@ -8,9 +8,11 @@ export interface FrameInfo {
   name: string
   phone: string
   privacyUrl: string
+  /** The privacy policy in full, for the consent box (may be ''). */
+  privacyText: string
 }
 
-const Ctx = createContext<FrameInfo>({ name: '', phone: '', privacyUrl: '' })
+const Ctx = createContext<FrameInfo>({ name: '', phone: '', privacyUrl: '', privacyText: '' })
 
 export function FrameInfoProvider({ value, children }: { value: FrameInfo; children: ReactNode }) {
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>

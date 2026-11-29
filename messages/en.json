@@ -3400,6 +3400,8 @@
       "pageTopImage": "Back-to-top button image (optional)",
       "floatingImage": "Floating button image",
       "floatingUrl": "Floating button link",
+      "privacyText": "Privacy policy (shown in full above 「同意する」 on the order form)",
+      "privacyTextHelp": "Paste your privacy policy as your website shows it; line breaks are kept and email addresses become links. Empty = a short standard sentence and the privacy page link.",
       "save": "Save page look",
       "saved": "Saved"
     },

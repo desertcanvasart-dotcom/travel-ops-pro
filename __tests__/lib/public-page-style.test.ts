@@ -153,3 +153,17 @@ describe('the website footer', () => {
     expect(back).toEqual(s)
   })
 })
+
+// Operator 2026-11-29: the order form shows the company's privacy policy in
+// full above 「同意する」, as its own website form does.
+describe('privacyText', () => {
+  it('keeps line breaks, folds runs of blank lines, trims each line, drops control characters', () => {
+    const s = sanitizePublicPageStyle({ privacyText: '  First line  \r\n\r\n\r\n\r\n■Heading\u0007\n  Body　\n' })
+    expect(s.privacyText).toBe('First line\n\n■Heading\nBody')
+  })
+  it('is capped, and anything that is not text reads as empty', () => {
+    expect(sanitizePublicPageStyle({ privacyText: 'x'.repeat(9000) }).privacyText).toHaveLength(8000)
+    expect(sanitizePublicPageStyle({ privacyText: 42 }).privacyText).toBe('')
+    expect(sanitizePublicPageStyle({}).privacyText).toBe('')
+  })
+})

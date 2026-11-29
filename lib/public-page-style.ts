@@ -69,6 +69,10 @@ export interface PublicPageStyle {
   links: PublicPageLink[]
   /** The company's privacy policy, linked from the consent box. */
   privacyUrl: string
+  /** The privacy policy itself, shown in full in a scrolling box above the
+   *  order form's 「同意する」 — the way the company's own website form shows
+   *  it. Line breaks kept. Empty = a short generic sentence and the link. */
+  privacyText: string
   /** Small print in the footer, under the logo: registration numbers. */
   footerLines: string[]
   /** Footer link columns. Empty = the menu links, in one column. */
@@ -117,6 +121,7 @@ export const DEFAULT_PUBLIC_PAGE_STYLE: PublicPageStyle = {
   hoursNote: '',
   links: [],
   privacyUrl: '',
+  privacyText: '',
   footerLines: [],
   footerColumns: [],
   footerOffices: [],
@@ -147,6 +152,20 @@ export function safeUrl(v: unknown): string {
   } catch {
     return ''
   }
+}
+
+/** Multi-line text: line breaks kept (runs of blank lines folded to one),
+ *  control characters dropped, each line trimmed, capped. */
+function longText(v: unknown, max: number): string {
+  if (typeof v !== 'string') return ''
+  return v
+    .replace(/\r\n?/g, '\n')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')
+    .split('\n').map(l => l.replace(/[ \t　]+$/g, '').replace(/^[ \t]+/g, '')).join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, max)
 }
 
 const obj = (v: unknown): Record<string, unknown> =>
@@ -240,6 +259,7 @@ export function sanitizePublicPageStyle(input: unknown): PublicPageStyle {
     hoursNote: text(o.hoursNote, 80),
     links,
     privacyUrl: safeUrl(o.privacyUrl),
+    privacyText: longText(o.privacyText, 8000),
     footerLines,
     footerColumns,
     footerOffices,

@@ -26,7 +26,7 @@ export default async function OrderLayout({ children }: { children: React.ReactN
   const frame = await loadPublicSiteFrame()
   return (
     <SiteFrame frame={frame}>
-      <FrameInfoProvider value={{ name: frame.name, phone: frame.phone, privacyUrl: frame.style.privacyUrl }}>
+      <FrameInfoProvider value={{ name: frame.name, phone: frame.phone, privacyUrl: frame.style.privacyUrl, privacyText: frame.style.privacyText }}>
         {children}
       </FrameInfoProvider>
     </SiteFrame>
