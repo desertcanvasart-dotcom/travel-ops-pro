@@ -22,7 +22,8 @@
 // server — nothing priced here is trusted.
 import { Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { Loader2, CheckCircle2, Plus, Trash2 } from 'lucide-react'
+import { Loader2, CheckCircle2, Plus, Trash2, Plane } from 'lucide-react'
+import { useFrameInfo } from '@/components/public/FrameContext'
 
 const AIRPORTS = ['成田空港', '羽田空港', '関西空港', '中部国際空港', '福岡空港', 'その他・未定']
 const PREFECTURES = [
@@ -107,9 +108,39 @@ function writeCart(lines: CartLine[]) {
 }
 const emptyCompanion = (): Companion => ({ lastNameRomaji: '', firstNameRomaji: '', gender: '', birthDate: '' })
 
-const field = 'w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#647C47] focus:border-[#647C47] outline-none bg-white'
-const labelCls = 'block text-sm font-medium text-gray-700 mb-1'
-const Req = () => <span className="ml-1 text-xs font-semibold text-red-600">必須</span>
+// The website's own form look: square fields, grey label cells, the
+// company's colours from the frame (SiteFrame sets --pp-* on the wrapper).
+const field = 'w-full px-2.5 py-2 text-[15px] border border-[#bbb] rounded-sm bg-white outline-none focus:border-[var(--pp-nav)] focus:ring-1 focus:ring-[var(--pp-nav)]'
+const labelCls = 'block text-xs text-gray-600 mb-1'
+const Req = () => <span className="ml-1.5 inline-block px-1.5 py-px text-[11px] leading-4 font-semibold text-white bg-[#d9001b] rounded-sm align-middle">必須</span>
+
+/** One table row: a grey label cell beside the fields, stacked on a phone. */
+function Row({ label, req, children }: { label: string; req?: boolean; children: React.ReactNode }) {
+  return (
+    <div className="grid md:grid-cols-[200px_1fr] border-b border-[#ccc] last:border-b-0">
+      <div className="bg-[#efefef] px-4 py-2.5 md:py-3 text-sm font-semibold text-gray-800 md:border-r border-[#ccc] flex items-center flex-wrap">
+        {label}{req && <Req />}
+      </div>
+      <div className="px-4 py-3 bg-white min-w-0">{children}</div>
+    </div>
+  )
+}
+
+/** A titled block: the heading in the company's colours, then a bordered table. */
+function Block({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section>
+      <div className="flex items-end justify-between gap-3 pb-1.5 mb-3 border-b-2" style={{ borderColor: 'var(--pp-accent)' }}>
+        <h2 className="text-lg font-bold" style={{ color: 'var(--pp-nav)' }}>{title}</h2>
+        {action}
+      </div>
+      <div className="border border-[#ccc]">{children}</div>
+    </section>
+  )
+}
+
+const primaryBtn = 'inline-flex items-center justify-center gap-2 min-w-[260px] px-10 py-3.5 rounded-[10px] text-base font-bold shadow-sm hover:opacity-90 disabled:opacity-50 bg-[var(--pp-button)] text-[var(--pp-button-text)]'
+const secondaryBtn = 'inline-flex items-center justify-center gap-2 min-w-[200px] px-8 py-3.5 rounded-[10px] text-base font-semibold border border-[#bbb] bg-[#e6e6e6] text-gray-800 hover:bg-[#dcdcdc]'
 
 export default function PublicOrderPage() {
   // useSearchParams needs a Suspense boundary in the app router.
@@ -122,6 +153,7 @@ export default function PublicOrderPage() {
 
 function OrderForm() {
   const params = useSearchParams()
+  const frameInfo = useFrameInfo()
   const optPageId = pageIdOf(params.get('opt'))
   const tourPageId = pageIdOf(params.get('id'))
   const mode: 'tour' | 'optional' = optPageId || params.get('kind') === 'optional' ? 'optional' : 'tour'
@@ -147,6 +179,10 @@ function OrderForm() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<{ reference: string | null } | null>(null)
+  // 個人情報の取扱い — agreed before anything is sent, as on the website's
+  // own form; then 入力内容の確認 shows what will be sent before it is.
+  const [consent, setConsent] = useState(false)
+  const [reviewing, setReviewing] = useState(false)
 
   // A programme: which tour the button was on.
   useEffect(() => {
@@ -205,19 +241,34 @@ function OrderForm() {
   const setCompanion = (i: number, k: keyof Companion, v: string) =>
     setCompanions(prev => prev.map((c, j) => (j === i ? { ...c, [k]: v } : c)))
 
-  const submit = async (e: React.FormEvent) => {
+  const toTop = () => window.scrollTo({ top: 0, behavior: 'smooth' })
+
+  // Step 1 — the form: checked here, then shown back for confirmation.
+  const review = (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
     if (f.email.trim().toLowerCase() !== f.emailConfirm.trim().toLowerCase()) {
       setError('メールアドレスが確認用と一致しません。')
-      window.scrollTo({ top: 0, behavior: 'smooth' })
+      toTop()
       return
     }
     if (mode === 'optional' && cart.length === 0) {
       setError('オプショナルツアーが選択されていません。')
-      window.scrollTo({ top: 0, behavior: 'smooth' })
+      toTop()
       return
     }
+    if (!consent) {
+      setError('個人情報の取扱いについてご確認のうえ、「同意する」にチェックしてください。')
+      toTop()
+      return
+    }
+    setReviewing(true)
+    toTop()
+  }
+
+  // Step 2 — sent only from the confirmation screen.
+  const submit = async () => {
+    setError(null)
     setBusy(true)
     try {
       const what = mode === 'optional'
@@ -271,49 +322,128 @@ function OrderForm() {
       }
       else {
         setError(j.error ?? '送信中にエラーが発生しました。時間をおいてお試しください。')
-        window.scrollTo({ top: 0, behavior: 'smooth' })
+        setReviewing(false)
+        toTop()
       }
     } catch {
       setError('送信中にエラーが発生しました。通信環境をご確認のうえ、時間をおいてお試しください。')
-      window.scrollTo({ top: 0, behavior: 'smooth' })
+      toTop()
     } finally {
       setBusy(false)
     }
   }
 
+  const title = mode === 'optional' ? 'オプショナルツアー申込み' : 'ツアー申込み・空席照会・お問い合わせ'
+  const pageTitle = (
+    <div className="text-center py-6 md:py-8">
+      <h1 className="inline-flex items-center gap-2 md:gap-3 text-lg md:text-2xl font-bold tracking-wider" style={{ color: 'var(--pp-nav)' }}>
+        <Plane className="w-6 h-6 md:w-8 md:h-8 shrink-0" aria-hidden="true" />{title}
+      </h1>
+    </div>
+  )
+
   if (done) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-6">
-        <div className="max-w-lg w-full bg-white rounded-xl border border-gray-200 p-8 text-center space-y-4">
-          <CheckCircle2 className="w-12 h-12 text-[#647C47] mx-auto" />
-          <h1 className="text-xl font-bold text-gray-900">ご注文を承りました</h1>
+      <div className="px-4 md:px-10 pb-14">
+        {pageTitle}
+        <div className="max-w-2xl mx-auto border border-[#ccc] p-8 text-center space-y-4">
+          <CheckCircle2 className="w-12 h-12 mx-auto" style={{ color: 'var(--pp-nav)' }} />
+          <h2 className="text-xl font-bold" style={{ color: 'var(--pp-nav)' }}>{f.inquiryType === 'お問合せ' ? 'お問合せを承りました' : 'お申込みを承りました'}</h2>
           {done.reference && (
-            <p className="text-sm text-gray-600">
-              受付番号: <span className="font-mono font-semibold text-gray-900">{done.reference}</span>
+            <p className="text-sm text-gray-700">
+              受付番号：<span className="font-mono font-semibold text-gray-900">{done.reference}</span>
             </p>
           )}
-          <p className="text-sm text-gray-600">
+          <p className="text-sm text-gray-700 leading-relaxed">
             内容を確認のうえ、担当者よりご連絡いたします。
             <br />
             確認のご連絡が届かない場合は、恐れ入りますがお電話またはメールにてお問合せください。
           </p>
+          {frameInfo.phone && <p className="text-sm text-gray-700">お電話：<a href={`tel:${frameInfo.phone.replace(/[^\d+]/g, '')}`} className="font-semibold underline">{frameInfo.phone}</a></p>}
+        </div>
+      </div>
+    )
+  }
+
+  // What the customer is about to send, in the order they entered it.
+  const genderJa = (g: string) => (g === 'male' ? '男' : g === 'female' ? '女' : '')
+  const fare1 = mode === 'tour' ? fareOn(f.departureDate1) : undefined
+  const estimate = (() => {
+    if (mode === 'optional') {
+      let sum = 0
+      for (const l of cart) {
+        if ((l.adults > 0 && !l.adultJpy) || (l.children > 0 && !l.childJpy)) return null
+        sum += l.adults * (l.adultJpy ?? 0) + l.children * (l.childJpy ?? 0)
+      }
+      return sum > 0 ? sum : null
+    }
+    if (!fare1) return null
+    const children = Number(f.children), infants = Number(f.infants)
+    if (children > 0 && !page?.childPercent) return null
+    if (infants > 0 && typeof page?.infantJpy !== 'number') return null
+    return Number(f.adults) * fare1 + children * Math.round((fare1 * (page?.childPercent ?? 0)) / 100) + infants * (page?.infantJpy ?? 0)
+  })()
+  const party = (a: number | string, c: number | string, i: number | string) =>
+    [`大人 ${a}名`, Number(c) ? `子供 ${c}名` : '', Number(i) ? `幼児 ${i}名` : ''].filter(Boolean).join('、')
+  const reviewRows: Array<[string, React.ReactNode]> = [
+    ...(mode === 'tour'
+      ? ([
+        ['問合せ種別', f.inquiryType],
+        ['ツアー', <>{f.tourTitle || '—'}<br /><span className="text-xs text-gray-500">ツアーコード：{f.tourCode}</span></>],
+        ['出発日（第1希望）', f.departureDate1],
+        ...(f.departureDate2 ? [['出発日（第2希望）', f.departureDate2]] : []),
+        ...(f.departureAirport ? [['出発地', f.departureAirport]] : []),
+        ['参加人数', party(f.adults, f.children, f.infants)],
+      ] as Array<[string, React.ReactNode]>)
+      : cart.map((l, i) => [`オプショナルツアー${cart.length > 1 ? i + 1 : ''}`, <>{l.title}<br /><span className="text-xs text-gray-500">{l.code}　利用日：{l.date}　{party(l.adults, l.children, l.infants)}</span></>] as [string, React.ReactNode])),
+    ...(estimate ? [['旅行代金（目安）', <><span className="font-bold text-[#e60000]">{yen(estimate)}</span><span className="block text-xs text-gray-500 mt-1">ウェブサイト掲載の料金による目安です。確定金額は担当者よりご案内いたします。</span></>] as [string, React.ReactNode]] : []),
+    ['お名前（漢字）', `${f.lastNameKanji} ${f.firstNameKanji}`.trim() || '—'],
+    ['お名前（カナ）', `${f.lastNameKana} ${f.firstNameKana}`.trim() || '—'],
+    ['お名前（ローマ字）', `${f.lastNameRomaji} ${f.firstNameRomaji}`],
+    ['性別・生年月日', [genderJa(f.gender), f.birthDate].filter(Boolean).join('　') || '—'],
+    ['メールアドレス', f.email],
+    ['電話番号', f.phone || '—'],
+    ['希望連絡方法', f.contactMethod === 'phone' ? '電話' : 'メール'],
+    ['ご住所', [f.postalCode && `〒${f.postalCode}`, f.prefecture, f.address].filter(Boolean).join(' ') || '—'],
+    ...companions
+      .filter(c => c.lastNameRomaji.trim() || c.firstNameRomaji.trim())
+      .map((c, i) => [`同行者${i + 1}`, [`${c.lastNameRomaji} ${c.firstNameRomaji}`, genderJa(c.gender), c.birthDate].filter(Boolean).join('　')] as [string, React.ReactNode]),
+    ['ご要望・ご質問', f.requests ? <span className="whitespace-pre-wrap">{f.requests}</span> : '—'],
+  ]
+
+  if (reviewing) {
+    return (
+      <div className="px-4 md:px-10 pb-14">
+        {pageTitle}
+        <div className="max-w-3xl mx-auto space-y-6">
+          <p className="text-center text-sm text-gray-700">以下の内容でよろしければ「この内容で送信する」を押してください。</p>
+          {error && <div className="border border-red-300 bg-red-50 text-red-800 p-4 text-sm">{error}</div>}
+          <Block title="入力内容の確認">
+            {reviewRows.map(([label, value], i) => (
+              <Row key={i} label={label}><div className="text-[15px] text-gray-900 break-words">{value}</div></Row>
+            ))}
+          </Block>
+          <div className="flex flex-col-reverse sm:flex-row items-center justify-center gap-3 pt-2">
+            <button type="button" onClick={() => { setReviewing(false); toTop() }} disabled={busy} className={secondaryBtn}>修正する</button>
+            <button type="button" onClick={submit} disabled={busy} className={primaryBtn}>
+              {busy && <Loader2 className="w-5 h-5 animate-spin" />}この内容で送信する
+            </button>
+          </div>
         </div>
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 py-10 px-4">
-      <form onSubmit={submit} className="max-w-2xl mx-auto space-y-6">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold text-gray-900">{mode === 'optional' ? 'オプショナルツアーお申込みフォーム' : 'ツアーお申込み・お問合せフォーム'}</h1>
-          <p className="text-sm text-gray-500 mt-2">
-            {mode === 'optional' ? 'ご利用日と参加人数をご入力ください。' : tourFromPage ? 'ご希望の出発日と内容をご入力ください。' : 'ご希望のツアーコードと内容をご入力ください。'}
-            <span className="text-red-600 text-xs font-semibold">必須</span> は必ずご入力ください。
-          </p>
-        </div>
+    <div className="px-4 md:px-10 pb-14">
+      {pageTitle}
+      <form onSubmit={review} className="max-w-3xl mx-auto space-y-8">
+        <p className="text-sm text-gray-700 text-center">
+          {mode === 'optional' ? 'ご利用日と参加人数をご入力ください。' : tourFromPage ? 'ご希望の出発日と内容をご入力ください。' : 'ご希望のツアーコードと内容をご入力ください。'}
+          <Req /> は必ずご入力ください。
+        </p>
 
-        {error && <div className="bg-red-50 border border-red-200 text-red-800 rounded-lg p-4 text-sm">{error}</div>}
+        {error && <div className="border border-red-300 bg-red-50 text-red-800 p-4 text-sm">{error}</div>}
 
         {/* Honeypot — off-screen, never filled by a person. */}
         <div aria-hidden="true" className="absolute -left-[9999px] top-auto h-px w-px overflow-hidden">
@@ -324,276 +454,262 @@ function OrderForm() {
         </div>
 
         {mode === 'optional' && (
-          <section className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
-            <h2 className="font-semibold text-gray-900 border-b border-gray-100 pb-2">お申込みのオプショナルツアー</h2>
-            {loadingPage && (
-              <p className="text-sm text-gray-500 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />ツアー情報を読み込んでいます…</p>
-            )}
-            {page && !page.found && (
-              <p className="text-sm text-red-700">ツアー情報を読み込めませんでした。恐れ入りますが、ツアーのページからもう一度お進みください。</p>
-            )}
-            {page?.withdrawn && <p className="text-sm text-red-700">このツアーの掲載は終了しております。</p>}
-            {!loadingPage && cart.length === 0 && <p className="text-sm text-gray-400">選択されたオプショナルツアーはありません。</p>}
-            {cart.map((l, i) => {
-              const subtotal = (l.adults > 0 && !l.adultJpy) || (l.children > 0 && !l.childJpy)
-                ? null : l.adults * (l.adultJpy ?? 0) + l.children * (l.childJpy ?? 0)
-              return (
-                <div key={l.pageId} className="border border-gray-200 rounded-lg p-4 space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-medium text-gray-900">{l.title}</p>
-                      <p className="text-xs text-gray-500 font-mono mt-0.5">ツアーコード：{l.code}</p>
-                      {(l.adultJpy || l.childJpy) && (
-                        <p className="text-xs text-gray-500 mt-0.5">
-                          {l.adultJpy ? `大人 ${yen(l.adultJpy)}` : ''}{l.childJpy ? `　子ども ${yen(l.childJpy)}` : ''}（お一人様）
+          <Block title="お申込みのオプショナルツアー">
+            <div className="p-4 space-y-4">
+              {loadingPage && (
+                <p className="text-sm text-gray-500 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />ツアー情報を読み込んでいます…</p>
+              )}
+              {page && !page.found && (
+                <p className="text-sm text-red-700">ツアー情報を読み込めませんでした。恐れ入りますが、ツアーのページからもう一度お進みください。</p>
+              )}
+              {page?.withdrawn && <p className="text-sm text-red-700">このツアーの掲載は終了しております。</p>}
+              {!loadingPage && cart.length === 0 && <p className="text-sm text-gray-500">選択されたオプショナルツアーはありません。</p>}
+              {cart.map((l, i) => {
+                const subtotal = (l.adults > 0 && !l.adultJpy) || (l.children > 0 && !l.childJpy)
+                  ? null : l.adults * (l.adultJpy ?? 0) + l.children * (l.childJpy ?? 0)
+                return (
+                  <div key={l.pageId} className="border border-[#ccc]">
+                    <div className="flex items-start justify-between gap-3 bg-[#efefef] px-4 py-2.5 border-b border-[#ccc]">
+                      <div>
+                        <p className="text-[15px] font-semibold" style={{ color: 'var(--pp-nav)' }}>{l.title}</p>
+                        <p className="text-xs text-gray-600 mt-0.5">ツアーコード：{l.code}
+                          {(l.adultJpy || l.childJpy) ? `　${l.adultJpy ? `大人 ${yen(l.adultJpy)}` : ''}${l.childJpy ? `　子供 ${yen(l.childJpy)}` : ''}（お一人様）` : ''}
                         </p>
-                      )}
-                    </div>
-                    <button type="button" onClick={() => removeLine(i)} className="text-gray-400 hover:text-red-600 shrink-0" aria-label={`${l.title}を削除`}>
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <div className="col-span-2 sm:col-span-1">
-                      <label className="block text-xs text-gray-500 mb-1">利用日<Req /></label>
-                      <input type="date" required value={l.date} onChange={e => setLine(i, { date: e.target.value })} className={field} />
-                    </div>
-                    {([
-                      ['adults', '大人（12歳以上）'],
-                      ['children', '子ども（2〜11歳）'],
-                      ['infants', '幼児（2歳未満）'],
-                    ] as const).map(([key, label]) => (
-                      <div key={key}>
-                        <label className="block text-xs text-gray-500 mb-1">{label}</label>
-                        <select value={l[key]} onChange={e => setLine(i, { [key]: Number(e.target.value) })} className={field}>
-                          {Array.from({ length: 16 }, (_, n) => n).map(n => <option key={n} value={n}>{n}人</option>)}
-                        </select>
                       </div>
-                    ))}
+                      <button type="button" onClick={() => removeLine(i)} className="text-gray-500 hover:text-red-600 shrink-0 p-1" aria-label={`${l.title}を削除`}>
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4">
+                      <div className="col-span-2 sm:col-span-1">
+                        <label className={labelCls}>利用日<Req /></label>
+                        <input type="date" required value={l.date} onChange={e => setLine(i, { date: e.target.value })} className={field} />
+                      </div>
+                      {([
+                        ['adults', '大人（12歳以上）'],
+                        ['children', '子供（2〜11歳）'],
+                        ['infants', '幼児（2歳未満）'],
+                      ] as const).map(([key, label]) => (
+                        <div key={key}>
+                          <label className={labelCls}>{label}</label>
+                          <select value={l[key]} onChange={e => setLine(i, { [key]: Number(e.target.value) })} className={field}>
+                            {Array.from({ length: 16 }, (_, n) => n).map(n => <option key={n} value={n}>{n}人</option>)}
+                          </select>
+                        </div>
+                      ))}
+                    </div>
+                    {subtotal !== null && subtotal > 0 && (
+                      <p className="text-sm text-gray-800 text-right px-4 pb-3">小計（目安）：<span className="font-bold text-[#e60000]">{yen(subtotal)}</span></p>
+                    )}
                   </div>
-                  {subtotal !== null && subtotal > 0 && (
-                    <p className="text-sm text-gray-700 text-right">小計（目安）：<span className="font-semibold">{yen(subtotal)}</span></p>
-                  )}
-                </div>
-              )
-            })}
-            {listUrl && cart.length < MAX_CART && (
-              <a href={listUrl} className="inline-flex items-center gap-1 text-sm text-[#647C47] font-medium hover:text-[#4a5c35]">
-                <Plus className="w-4 h-4" />他のオプショナルツアーを追加する
-              </a>
-            )}
-            <p className="text-xs text-gray-400">料金は目安です。ピーク期の追加料金などは、担当者よりご案内いたします。</p>
-          </section>
+                )
+              })}
+              {listUrl && cart.length < MAX_CART && (
+                <a href={listUrl} className="inline-flex items-center gap-1 text-sm font-semibold underline" style={{ color: 'var(--pp-nav)' }}>
+                  <Plus className="w-4 h-4" />他のオプショナルツアーを追加する
+                </a>
+              )}
+              <p className="text-xs text-gray-500">料金は目安です。ピーク期の追加料金などは、担当者よりご案内いたします。</p>
+            </div>
+          </Block>
         )}
 
         {mode === 'tour' && (
-        <section className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
-          <h2 className="font-semibold text-gray-900 border-b border-gray-100 pb-2">ツアー内容</h2>
-          <div>
-            <span className={labelCls}>問合せ種別<Req /></span>
-            <div className="flex gap-6">
-              {['申込み', 'お問合せ'].map(v => (
-                <label key={v} className="flex items-center gap-2 text-sm">
-                  <input type="radio" name="inquiryType" value={v} checked={f.inquiryType === v} onChange={set('inquiryType')} className="accent-[#647C47]" />
-                  {v}
-                </label>
-              ))}
-            </div>
-          </div>
-          {loadingPage && (
-            <p className="text-sm text-gray-500 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />ツアー情報を読み込んでいます…</p>
-          )}
-          {tourFromPage && (
-            <div className="rounded-lg bg-gray-50 border border-gray-200 p-4">
-              <p className="text-xs text-gray-500">お申込みのツアー</p>
-              <p className="font-medium text-gray-900 mt-1">{f.tourTitle}</p>
-              <p className="text-xs text-gray-500 mt-1 font-mono">ツアーコード：{f.tourCode}</p>
-              {page?.withdrawn && <p className="text-sm text-red-700 mt-2">このツアーの掲載は終了しております。お申込みはお問合せとして承ります。</p>}
-            </div>
-          )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {!tourFromPage && (<>
-            <div>
-              <label className={labelCls}>ツアーコード<Req /></label>
-              <input type="text" required value={f.tourCode} onChange={set('tourCode')} placeholder="例: NEK803-ABCR" className={`${field} font-mono`} maxLength={40} />
-            </div>
-            <div>
-              <label className={labelCls}>ツアータイトル</label>
-              <input type="text" value={f.tourTitle} onChange={set('tourTitle')} placeholder="例: ナイル川クルーズの旅 8日間" className={field} maxLength={200} />
-            </div>
-            </>)}
-            <div>
-              <label className={labelCls}>出発日（第1希望）<Req /></label>
-              <input type="date" required value={f.departureDate1} onChange={set('departureDate1')} className={field} />
-              <FareHint fare={fareOn(f.departureDate1)} date={f.departureDate1} hasFares={Boolean(page?.fares && Object.keys(page.fares).length)} childPercent={page?.childPercent} infantJpy={page?.infantJpy} />
-            </div>
-            <div>
-              <label className={labelCls}>出発日（第2希望）</label>
-              <input type="date" value={f.departureDate2} onChange={set('departureDate2')} className={field} />
-              {f.departureDate2 && <FareHint fare={fareOn(f.departureDate2)} date={f.departureDate2} hasFares={Boolean(page?.fares && Object.keys(page.fares).length)} childPercent={page?.childPercent} infantJpy={page?.infantJpy} />}
-            </div>
-            <div>
-              <label className={labelCls}>出発地</label>
-              <select value={f.departureAirport} onChange={set('departureAirport')} className={field}>
-                <option value="">選択してください</option>
-                {AIRPORTS.map(a => <option key={a} value={a}>{a}</option>)}
-              </select>
-            </div>
-          </div>
-          <div>
-            <span className={labelCls}>参加人数<Req /></span>
-            <div className="grid grid-cols-3 gap-4">
-              {([
-                ['adults', '大人（12歳以上）', 1],
-                ['children', '子供（2〜11歳）', 0],
-                ['infants', '幼児（2歳未満）', 0],
-              ] as const).map(([key, label, min]) => (
-                <div key={key}>
-                  <label className="block text-xs text-gray-500 mb-1">{label}</label>
-                  <select value={f[key]} onChange={set(key)} className={field}>
-                    {Array.from({ length: 16 - min }, (_, i) => i + min).map(n => <option key={n} value={n}>{n}人</option>)}
-                  </select>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-        )}
-
-        <section className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
-          <h2 className="font-semibold text-gray-900 border-b border-gray-100 pb-2">代表者さまのお名前</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className={labelCls}>お名前（漢字）</label>
-              <div className="flex gap-2">
-                <input type="text" value={f.lastNameKanji} onChange={set('lastNameKanji')} placeholder="姓（例: 山田）" className={field} maxLength={60} />
-                <input type="text" value={f.firstNameKanji} onChange={set('firstNameKanji')} placeholder="名（例: 太郎）" className={field} maxLength={60} />
-              </div>
-            </div>
-            <div>
-              <label className={labelCls}>お名前（カナ）</label>
-              <div className="flex gap-2">
-                <input type="text" value={f.lastNameKana} onChange={set('lastNameKana')} placeholder="セイ（例: ヤマダ）" className={field} maxLength={60} />
-                <input type="text" value={f.firstNameKana} onChange={set('firstNameKana')} placeholder="メイ（例: タロウ）" className={field} maxLength={60} />
-              </div>
-            </div>
-            <div>
-              <label className={labelCls}>お名前（ローマ字・パスポート表記）<Req /></label>
-              <div className="flex gap-2">
-                <input type="text" required value={f.lastNameRomaji} onChange={e => setF(p => ({ ...p, lastNameRomaji: e.target.value.toUpperCase() }))} placeholder="姓（例: YAMADA）" className={field} maxLength={60} />
-                <input type="text" required value={f.firstNameRomaji} onChange={e => setF(p => ({ ...p, firstNameRomaji: e.target.value.toUpperCase() }))} placeholder="名（例: TARO）" className={field} maxLength={60} />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className={labelCls}>性別</label>
-                <select value={f.gender} onChange={set('gender')} className={field}>
-                  <option value="">選択しない</option>
-                  <option value="male">男</option>
-                  <option value="female">女</option>
-                </select>
-              </div>
-              <div>
-                <label className={labelCls}>生年月日</label>
-                <input type="date" value={f.birthDate} onChange={set('birthDate')} className={field} />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
-          <h2 className="font-semibold text-gray-900 border-b border-gray-100 pb-2">ご連絡先</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className={labelCls}>メールアドレス<Req /></label>
-              <input type="email" required value={f.email} onChange={set('email')} placeholder="例: taro@example.jp" className={field} maxLength={120} />
-            </div>
-            <div>
-              <label className={labelCls}>メールアドレス（確認）<Req /></label>
-              <input type="email" required value={f.emailConfirm} onChange={set('emailConfirm')} placeholder="もう一度ご入力ください" className={field} maxLength={120} />
-            </div>
-            <div>
-              <label className={labelCls}>電話番号</label>
-              <input type="tel" value={f.phone} onChange={set('phone')} placeholder="例: 090-1234-5678" className={field} maxLength={40} />
-            </div>
-            <div>
-              <span className={labelCls}>希望連絡方法</span>
-              <div className="flex gap-6 pt-2">
-                {([['email', 'メール'], ['phone', '電話']] as const).map(([v, label]) => (
-                  <label key={v} className="flex items-center gap-2 text-sm">
-                    <input type="radio" name="contactMethod" value={v} checked={f.contactMethod === v} onChange={set('contactMethod')} className="accent-[#647C47]" />
-                    {label}
+          <Block title="お問合せフォーム">
+            <Row label="問合せ種別" req>
+              <div className="flex gap-6">
+                {['申込み', 'お問合せ'].map(v => (
+                  <label key={v} className="flex items-center gap-2 text-[15px]">
+                    <input type="radio" name="inquiryType" value={v} checked={f.inquiryType === v} onChange={set('inquiryType')} className="w-4 h-4 accent-[var(--pp-nav)]" />
+                    {v}
                   </label>
                 ))}
               </div>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className={labelCls}>郵便番号</label>
-              <input type="text" value={f.postalCode} onChange={set('postalCode')} placeholder="例: 150-0001" className={field} maxLength={10} />
-            </div>
-            <div>
-              <label className={labelCls}>都道府県</label>
-              <select value={f.prefecture} onChange={set('prefecture')} className={field}>
-                <option value="">選択してください</option>
-                {PREFECTURES.map(p => <option key={p} value={p}>{p}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className={labelCls}>市区町村・番地</label>
-              <input type="text" value={f.address} onChange={set('address')} placeholder="例: 渋谷区1-2-3" className={field} maxLength={300} />
-            </div>
-          </div>
-        </section>
-
-        <section className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
-          <div className="flex items-center justify-between border-b border-gray-100 pb-2">
-            <h2 className="font-semibold text-gray-900">同行者さま</h2>
-            {companions.length < MAX_COMPANIONS && (
-              <button type="button" onClick={() => setCompanions(prev => [...prev, emptyCompanion()])} className="flex items-center gap-1 text-sm text-[#647C47] font-medium hover:text-[#4a5c35]">
-                <Plus className="w-4 h-4" />追加
-              </button>
+            </Row>
+            {loadingPage && (
+              <Row label="ツアー">
+                <p className="text-sm text-gray-500 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />ツアー情報を読み込んでいます…</p>
+              </Row>
             )}
-          </div>
-          {companions.length === 0 && <p className="text-sm text-gray-400">同行者さまがいらっしゃる場合は「追加」を押してご入力ください（最大{MAX_COMPANIONS}名）。</p>}
-          {companions.map((c, i) => (
-            <div key={i} className="border border-gray-200 rounded-lg p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <p className="text-sm font-medium text-gray-700">同行者{i + 1}</p>
-                <button type="button" onClick={() => setCompanions(prev => prev.filter((_, j) => j !== i))} className="text-gray-400 hover:text-red-600" aria-label={`同行者${i + 1}を削除`}>
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="flex gap-2">
-                  <input type="text" required value={c.lastNameRomaji} onChange={e => setCompanion(i, 'lastNameRomaji', e.target.value.toUpperCase())} placeholder="姓（ローマ字）" className={field} maxLength={60} />
-                  <input type="text" required value={c.firstNameRomaji} onChange={e => setCompanion(i, 'firstNameRomaji', e.target.value.toUpperCase())} placeholder="名（ローマ字）" className={field} maxLength={60} />
+            {tourFromPage ? (<>
+              <Row label="ツアーコード"><p className="text-[15px]">{f.tourCode}</p></Row>
+              <Row label="ツアータイトル">
+                <p className="text-[15px] font-semibold leading-relaxed" style={{ color: 'var(--pp-nav)' }}>{f.tourTitle}</p>
+                {page?.withdrawn && <p className="text-sm text-red-700 mt-2">このツアーの掲載は終了しております。お申込みはお問合せとして承ります。</p>}
+              </Row>
+            </>) : !loadingPage && (<>
+              <Row label="ツアーコード" req>
+                <input type="text" required value={f.tourCode} onChange={set('tourCode')} placeholder="例: NEK803-ABCR" className={`${field} font-mono max-w-xs`} maxLength={40} />
+              </Row>
+              <Row label="ツアータイトル">
+                <input type="text" value={f.tourTitle} onChange={set('tourTitle')} placeholder="例: ナイル川クルーズの旅 8日間" className={field} maxLength={200} />
+              </Row>
+            </>)}
+            <Row label="希望出発日" req>
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div>
+                  <label className={labelCls}>出発日（第1希望）<Req /></label>
+                  <input type="date" required value={f.departureDate1} onChange={set('departureDate1')} className={field} />
+                  <FareHint fare={fareOn(f.departureDate1)} date={f.departureDate1} hasFares={Boolean(page?.fares && Object.keys(page.fares).length)} childPercent={page?.childPercent} infantJpy={page?.infantJpy} />
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <select value={c.gender} onChange={e => setCompanion(i, 'gender', e.target.value)} className={field}>
+                <div>
+                  <label className={labelCls}>出発日（第2希望）※ある場合のみ</label>
+                  <input type="date" value={f.departureDate2} onChange={set('departureDate2')} className={field} />
+                  {f.departureDate2 && <FareHint fare={fareOn(f.departureDate2)} date={f.departureDate2} hasFares={Boolean(page?.fares && Object.keys(page.fares).length)} childPercent={page?.childPercent} infantJpy={page?.infantJpy} />}
+                </div>
+              </div>
+            </Row>
+            <Row label="出発地">
+              <select value={f.departureAirport} onChange={set('departureAirport')} className={`${field} max-w-xs`}>
+                <option value="">選択してください</option>
+                {AIRPORTS.map(a => <option key={a} value={a}>{a}</option>)}
+              </select>
+            </Row>
+            <Row label="参加人数" req>
+              <div className="grid grid-cols-3 gap-3 max-w-lg">
+                {([
+                  ['adults', '大人（12歳以上）', 1],
+                  ['children', '子供（2〜11歳）', 0],
+                  ['infants', '幼児（2歳未満）', 0],
+                ] as const).map(([key, label, min]) => (
+                  <div key={key}>
+                    <label className={labelCls}>{label}</label>
+                    <select value={f[key]} onChange={set(key)} className={field}>
+                      {Array.from({ length: 16 - min }, (_, i) => i + min).map(n => <option key={n} value={n}>{n}人</option>)}
+                    </select>
+                  </div>
+                ))}
+              </div>
+            </Row>
+          </Block>
+        )}
+
+        <Block title="代表者さまの情報">
+          <Row label="お名前（漢字）">
+            <div className="flex gap-2 max-w-md">
+              <input type="text" value={f.lastNameKanji} onChange={set('lastNameKanji')} placeholder="姓（例: 山田）" className={field} maxLength={60} aria-label="姓（漢字）" />
+              <input type="text" value={f.firstNameKanji} onChange={set('firstNameKanji')} placeholder="名（例: 太郎）" className={field} maxLength={60} aria-label="名（漢字）" />
+            </div>
+          </Row>
+          <Row label="お名前（カナ）">
+            <div className="flex gap-2 max-w-md">
+              <input type="text" value={f.lastNameKana} onChange={set('lastNameKana')} placeholder="セイ（例: ヤマダ）" className={field} maxLength={60} aria-label="セイ" />
+              <input type="text" value={f.firstNameKana} onChange={set('firstNameKana')} placeholder="メイ（例: タロウ）" className={field} maxLength={60} aria-label="メイ" />
+            </div>
+          </Row>
+          <Row label="お名前（ローマ字）" req>
+            <div className="flex gap-2 max-w-md">
+              <input type="text" required value={f.lastNameRomaji} onChange={e => setF(p => ({ ...p, lastNameRomaji: e.target.value.toUpperCase() }))} placeholder="姓（例: YAMADA）" className={field} maxLength={60} aria-label="姓（ローマ字）" />
+              <input type="text" required value={f.firstNameRomaji} onChange={e => setF(p => ({ ...p, firstNameRomaji: e.target.value.toUpperCase() }))} placeholder="名（例: TARO）" className={field} maxLength={60} aria-label="名（ローマ字）" />
+            </div>
+            <p className="text-xs text-gray-600 mt-1.5">パスポート記載のローマ字でご記入ください。</p>
+          </Row>
+          <Row label="性別">
+            <div className="flex gap-6">
+              {([['male', '男'], ['female', '女']] as const).map(([v, label]) => (
+                <label key={v} className="flex items-center gap-2 text-[15px]">
+                  <input type="radio" name="gender" value={v} checked={f.gender === v} onChange={set('gender')} className="w-4 h-4 accent-[var(--pp-nav)]" />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </Row>
+          <Row label="生年月日">
+            <input type="date" value={f.birthDate} onChange={set('birthDate')} className={`${field} max-w-[220px]`} aria-label="生年月日" />
+          </Row>
+        </Block>
+
+        <Block title="ご連絡先">
+          <Row label="希望連絡方法" req>
+            <div className="flex gap-6">
+              {([['email', 'メール'], ['phone', '電話']] as const).map(([v, label]) => (
+                <label key={v} className="flex items-center gap-2 text-[15px]">
+                  <input type="radio" name="contactMethod" value={v} checked={f.contactMethod === v} onChange={set('contactMethod')} className="w-4 h-4 accent-[var(--pp-nav)]" />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </Row>
+          <Row label="メールアドレス" req>
+            <input type="email" required value={f.email} onChange={set('email')} placeholder="例: taro@example.jp" className={`${field} max-w-md`} maxLength={120} aria-label="メールアドレス" />
+            <p className="text-xs text-gray-600 mt-1.5">パソコンのメールアドレスをおすすめします。携帯電話のメールをご利用の場合は、受信設定をご確認ください。</p>
+          </Row>
+          <Row label="メールアドレス（確認）" req>
+            <input type="email" required value={f.emailConfirm} onChange={set('emailConfirm')} placeholder="確認のため、もう一度ご入力ください" className={`${field} max-w-md`} maxLength={120} aria-label="メールアドレス（確認）" />
+          </Row>
+          <Row label="電話番号">
+            <input type="tel" value={f.phone} onChange={set('phone')} placeholder="例: 03-1111-2222" className={`${field} max-w-xs`} maxLength={40} aria-label="電話番号" />
+          </Row>
+          <Row label="ご住所">
+            <div className="space-y-2 max-w-md">
+              <div className="flex gap-2">
+                <input type="text" value={f.postalCode} onChange={set('postalCode')} placeholder="〒 例: 100-1234" className={`${field} max-w-[160px]`} maxLength={10} aria-label="郵便番号" />
+                <select value={f.prefecture} onChange={set('prefecture')} className={`${field} max-w-[180px]`} aria-label="都道府県">
+                  <option value="">都道府県</option>
+                  {PREFECTURES.map(p => <option key={p} value={p}>{p}</option>)}
+                </select>
+              </div>
+              <input type="text" value={f.address} onChange={set('address')} placeholder="市区町村・番地・建物名" className={field} maxLength={300} aria-label="市区町村・番地" />
+            </div>
+          </Row>
+        </Block>
+
+        <Block
+          title="同行者さま"
+          action={companions.length < MAX_COMPANIONS && (
+            <button type="button" onClick={() => setCompanions(prev => [...prev, emptyCompanion()])} className="inline-flex items-center gap-1 text-sm font-semibold underline" style={{ color: 'var(--pp-nav)' }}>
+              <Plus className="w-4 h-4" />同行者を追加
+            </button>
+          )}
+        >
+          {companions.length === 0 && <p className="px-4 py-3 text-sm text-gray-600">同行者さまがいらっしゃる場合は「同行者を追加」を押してご入力ください（最大{MAX_COMPANIONS}名）。</p>}
+          {companions.map((c, i) => (
+            <Row key={i} label={`同行者${i + 1}`}>
+              <div className="space-y-2">
+                <div className="flex gap-2 max-w-md">
+                  <input type="text" required value={c.lastNameRomaji} onChange={e => setCompanion(i, 'lastNameRomaji', e.target.value.toUpperCase())} placeholder="姓（ローマ字）" className={field} maxLength={60} aria-label={`同行者${i + 1}の姓`} />
+                  <input type="text" required value={c.firstNameRomaji} onChange={e => setCompanion(i, 'firstNameRomaji', e.target.value.toUpperCase())} placeholder="名（ローマ字）" className={field} maxLength={60} aria-label={`同行者${i + 1}の名`} />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select value={c.gender} onChange={e => setCompanion(i, 'gender', e.target.value)} className={`${field} max-w-[110px]`} aria-label={`同行者${i + 1}の性別`}>
                     <option value="">性別</option>
                     <option value="male">男</option>
                     <option value="female">女</option>
                   </select>
-                  <input type="date" value={c.birthDate} onChange={e => setCompanion(i, 'birthDate', e.target.value)} className={field} aria-label={`同行者${i + 1}の生年月日`} />
+                  <input type="date" value={c.birthDate} onChange={e => setCompanion(i, 'birthDate', e.target.value)} className={`${field} max-w-[200px]`} aria-label={`同行者${i + 1}の生年月日`} />
+                  <button type="button" onClick={() => setCompanions(prev => prev.filter((_, j) => j !== i))} className="ml-auto text-sm text-gray-600 hover:text-red-600 inline-flex items-center gap-1" aria-label={`同行者${i + 1}を削除`}>
+                    <Trash2 className="w-4 h-4" />削除
+                  </button>
                 </div>
               </div>
-            </div>
+            </Row>
           ))}
-        </section>
+        </Block>
 
-        <section className="bg-white rounded-xl border border-gray-200 p-6 space-y-2">
-          <h2 className="font-semibold text-gray-900 border-b border-gray-100 pb-2">ご要望・ご質問など</h2>
-          <textarea value={f.requests} onChange={set('requests')} rows={5} maxLength={4000} placeholder="部屋のご希望、食事制限、延泊のご相談など、ご自由にご記入ください。" className={field} />
-        </section>
+        <Block title="ご要望・ご質問など">
+          <div className="p-4">
+            <textarea value={f.requests} onChange={set('requests')} rows={5} maxLength={4000} placeholder="お部屋のご希望、食事制限、延泊のご相談など、ご自由にご記入ください。" className={field} aria-label="ご要望・ご質問など" />
+          </div>
+        </Block>
 
-        <div className="text-center space-y-3 pb-10">
-          <button type="submit" disabled={busy} className="px-10 py-3 bg-[#647C47] text-white rounded-lg font-semibold hover:bg-[#4a5c35] disabled:opacity-50 inline-flex items-center gap-2">
-            {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-            送信する
-          </button>
-          <p className="text-xs text-gray-400">送信いただいた内容は、ご旅行の手配とご連絡のためにのみ使用いたします。</p>
+        <Block title="個人情報の取扱いについて">
+          <div className="p-4 space-y-3 text-sm text-gray-800 leading-relaxed">
+            <p>
+              お客様からいただいた個人情報は、航空券・ホテル・ツアーなどのご予約・手配およびご連絡のために使用し、
+              業務上必要な範囲内において運送・宿泊機関等および手配代行者に提供いたします。
+              {frameInfo.privacyUrl && (<>
+                {' '}詳しくは<a href={frameInfo.privacyUrl} target="_blank" rel="noopener noreferrer" className="underline font-semibold" style={{ color: 'var(--pp-nav)' }}>個人情報の取扱いについて</a>をご確認ください。
+              </>)}
+            </p>
+            <label className="flex items-center justify-center gap-2 py-2 bg-[#efefef] border border-[#ccc] text-[15px] font-semibold cursor-pointer">
+              <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} className="w-5 h-5 accent-[var(--pp-nav)]" />
+              同意する<Req />
+            </label>
+          </div>
+        </Block>
+
+        <div className="text-center pt-2">
+          <button type="submit" disabled={busy} className={primaryBtn}>入力内容の確認</button>
         </div>
       </form>
     </div>
@@ -605,8 +721,8 @@ function FareHint({ fare, date, hasFares, childPercent, infantJpy }: { fare?: nu
   if (!date || !hasFares) return null
   if (fare) {
     return (
-      <p className="text-xs text-gray-600 mt-1">
-        旅行代金：大人 {yen(fare)}（2名1室利用時お一人様）
+      <p className="text-xs text-gray-700 mt-1.5">
+        旅行代金：大人 <span className="font-bold text-[#e60000]">{yen(fare)}</span>（2名1室利用時お一人様）
         {childPercent ? `、子供 ${yen(Math.round((fare * childPercent) / 100))}` : ''}
         {typeof infantJpy === 'number' ? `、幼児 ${yen(infantJpy)}` : ''}
       </p>

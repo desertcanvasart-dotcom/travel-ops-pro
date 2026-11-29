@@ -22,6 +22,7 @@ import { CURRENCY_REFUSED, LOGO_TYPES, parseProfileCurrency, renameNeedsOwner } 
 import { clientMessage } from '@/lib/api-errors'
 import { toWhatsAppE164, PHONE_NEEDS_COUNTRY_CODE } from '@/lib/whatsapp-phone'
 import { normaliseRouteTaxes } from '@/lib/documents/confirmation-from-trip'
+import { sanitizePublicPageStyle } from '@/lib/public-page-style'
 
 const admin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -64,13 +65,16 @@ const FIELDS = [
   // Airport taxes by route (KIX-EK …), migration 20270115: what the
   // 予約確認書 charges per traveller (lib/documents/confirmation-from-trip).
   'route_taxes',
+  // How the public order page looks — the company's website frame
+  // (migration 20270127, lib/public-page-style.ts).
+  'public_page_style',
 ] as const
 
 /** The columns migration 20261115 adds. Until it is applied, reads and
  *  writes go on without them rather than failing the whole profile. */
 const CONTRACT_FIELDS = ['operating_country', 'contract_governing_law'] as const
 /** Likewise whatsapp_number (20261125) and vat_rate (20261214). */
-const PENDING_FIELDS = [...CONTRACT_FIELDS, 'whatsapp_number', 'vat_rate', 'route_taxes'] as const
+const PENDING_FIELDS = [...CONTRACT_FIELDS, 'whatsapp_number', 'vat_rate', 'route_taxes', 'public_page_style'] as const
 function missingContractColumns(error: { code?: string; message?: string } | null): boolean {
   if (!error) return false
   const undefinedColumn = error.code === '42703' || error.code === 'PGRST204'
@@ -153,6 +157,8 @@ export async function PUT(request: NextRequest) {
               : {}
             : field === 'route_taxes'
             ? normaliseRouteTaxes(body.route_taxes)
+            : field === 'public_page_style'
+            ? sanitizePublicPageStyle(body.public_page_style)
             : field === 'default_margin_percent'
             ? normaliseMargin(body.default_margin_percent)
             : field === 'vat_rate'

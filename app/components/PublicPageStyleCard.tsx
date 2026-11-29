@@ -1,0 +1,208 @@
+'use client'
+
+// ============================================
+// Settings › Company › Public order page look
+// ============================================
+// The order form customers reach from the company's own website (/order)
+// wears that website's frame: header colours, menu, footer. This card is
+// where the company sets it (organizations.public_page_style, migration
+// 20270127; shaped by lib/public-page-style.ts). The company's name, logo,
+// tagline, phone and offices come from the Company profile card above —
+// they are not asked for twice.
+
+import { useCallback, useEffect, useState } from 'react'
+import { useTranslations } from 'next-intl'
+import { ExternalLink, Loader2, Palette, Plus, Trash2 } from 'lucide-react'
+import { useRole } from '@/hooks/useRole'
+import {
+  DEFAULT_PUBLIC_PAGE_STYLE, MAX_LINKS, sanitizePublicPageStyle, textOn, type PublicPageStyle,
+} from '@/lib/public-page-style'
+
+const field = 'w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#647C47] focus:border-[#647C47] outline-none disabled:bg-gray-50'
+
+export default function PublicPageStyleCard() {
+  const t = useTranslations('settings.publicPage')
+  const { isAdmin } = useRole()
+  const readOnly = !isAdmin
+  const [style, setStyle] = useState<PublicPageStyle>(DEFAULT_PUBLIC_PAGE_STYLE)
+  const [footerText, setFooterText] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch('/api/organization/branding')
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error)
+      const s = sanitizePublicPageStyle(data.data?.public_page_style)
+      setStyle(s)
+      setFooterText(s.footerLines.join('\n'))
+      // The column is added by migration 20270127; until then the API leaves it out.
+      setPending(!('public_page_style' in (data.data ?? {})))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t('loadFailed'))
+    } finally {
+      setLoading(false)
+    }
+  }, [t])
+
+  useEffect(() => { load() }, [load])
+
+  const set = <K extends keyof PublicPageStyle>(k: K, v: PublicPageStyle[K]) => {
+    setSaved(false)
+    setStyle(prev => ({ ...prev, [k]: v }))
+  }
+
+  const save = async () => {
+    setSaving(true)
+    setError(null)
+    setSaved(false)
+    try {
+      const body = { public_page_style: { ...style, footerLines: footerText.split('\n') } }
+      const res = await fetch('/api/organization/branding', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const data = await res.json()
+      if (!res.ok || !data.success) throw new Error(data.error || t('saveFailed'))
+      if (data.contractTermsPending) {
+        setPending(true)
+        throw new Error(t('pendingMigration'))
+      }
+      setSaved(true)
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t('saveFailed'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 text-sm text-gray-500 flex items-center gap-2">
+        <Loader2 className="w-4 h-4 animate-spin" />{t('loading')}
+      </div>
+    )
+  }
+
+  const colours: Array<[keyof PublicPageStyle, string]> = [
+    ['headerBg', t('headerBg')],
+    ['accent', t('accent')],
+    ['navBg', t('navBg')],
+    ['buttonBg', t('buttonBg')],
+  ]
+
+  return (
+    <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-5" data-testid="public-page-style-card">
+      <div className="flex items-start gap-4">
+        <div className="w-12 h-12 rounded-lg bg-[#647C47]/10 flex items-center justify-center flex-shrink-0">
+          <Palette className="w-6 h-6 text-[#647C47]" />
+        </div>
+        <div className="flex-1">
+          <h3 className="text-lg font-semibold text-gray-900 mb-1">{t('title')}</h3>
+          <p className="text-sm text-gray-600">{t('subtitle')}</p>
+          <a href="/order" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 mt-2 text-sm text-[#647C47] font-medium hover:underline">
+            <ExternalLink className="w-4 h-4" />{t('openPage')}
+          </a>
+        </div>
+      </div>
+
+      {pending && <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">{t('pendingMigration')}</p>}
+
+      {/* A miniature of the frame, so a colour is judged in place. */}
+      <div className="rounded-lg overflow-hidden border border-gray-200 text-[11px]" aria-hidden="true">
+        <div className="px-3 py-2" style={{ background: style.headerBg, color: textOn(style.headerBg) }}>{t('previewHeader')}</div>
+        <div style={{ height: 3, background: style.accent }} />
+        <div className="px-3 py-1.5 flex gap-4" style={{ background: style.navBg, color: textOn(style.navBg) }}>
+          {(style.links.length ? style.links.slice(0, 4).map(l => l.label) : [t('previewMenu')]).map((l, i) => <span key={i}>{l}</span>)}
+        </div>
+        <div className="px-3 py-3 bg-white flex justify-center">
+          <span className="px-4 py-1 rounded-md" style={{ background: style.buttonBg, color: textOn(style.buttonBg) }}>{t('previewButton')}</span>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        {colours.map(([k, label]) => (
+          <label key={k} className="text-sm">
+            <span className="block text-gray-700 mb-1">{label}</span>
+            <span className="flex items-center gap-2">
+              <input type="color" disabled={readOnly} value={style[k] as string} onChange={e => set(k, e.target.value)} className="h-9 w-12 rounded border border-gray-300" aria-label={label} />
+              <input type="text" disabled={readOnly} value={style[k] as string} onChange={e => set(k, e.target.value)} className={`${field} font-mono`} maxLength={7} aria-label={`${label} (hex)`} />
+            </span>
+          </label>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <label className="text-sm sm:col-span-2">
+          <span className="block text-gray-700 mb-1">{t('headerLogoUrl')}</span>
+          <input type="url" disabled={readOnly} value={style.headerLogoUrl} onChange={e => set('headerLogoUrl', e.target.value)} placeholder="https://…" className={field} />
+          <span className="block text-xs text-gray-500 mt-1">{t('headerLogoHelp')}</span>
+        </label>
+        <label className="text-sm">
+          <span className="block text-gray-700 mb-1">{t('hoursNote')}</span>
+          <input type="text" disabled={readOnly} value={style.hoursNote} onChange={e => set('hoursNote', e.target.value)} className={field} maxLength={80} />
+        </label>
+        <label className="text-sm">
+          <span className="block text-gray-700 mb-1">{t('privacyUrl')}</span>
+          <input type="url" disabled={readOnly} value={style.privacyUrl} onChange={e => set('privacyUrl', e.target.value)} placeholder="https://…" className={field} />
+        </label>
+        <label className="text-sm">
+          <span className="block text-gray-700 mb-1">{t('contactLabel')}</span>
+          <input type="text" disabled={readOnly} value={style.contactLabel} onChange={e => set('contactLabel', e.target.value)} className={field} maxLength={30} />
+        </label>
+        <label className="text-sm">
+          <span className="block text-gray-700 mb-1">{t('contactUrl')}</span>
+          <input type="url" disabled={readOnly} value={style.contactUrl} onChange={e => set('contactUrl', e.target.value)} placeholder="https://…" className={field} />
+        </label>
+      </div>
+
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="text-sm text-gray-700">{t('links')}</span>
+          {!readOnly && style.links.length < MAX_LINKS && (
+            <button type="button" onClick={() => set('links', [...style.links, { label: '', url: '' }])} className="inline-flex items-center gap-1 text-sm text-[#647C47] font-medium">
+              <Plus className="w-4 h-4" />{t('addLink')}
+            </button>
+          )}
+        </div>
+        {style.links.length === 0 && <p className="text-xs text-gray-500">{t('noLinks')}</p>}
+        {style.links.map((l, i) => (
+          <div key={i} className="grid grid-cols-[1fr_2fr_auto] gap-2">
+            <input type="text" disabled={readOnly} value={l.label} placeholder={t('linkLabel')} maxLength={40} className={field}
+              onChange={e => set('links', style.links.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} aria-label={`${t('linkLabel')} ${i + 1}`} />
+            <input type="url" disabled={readOnly} value={l.url} placeholder="https://…" className={field}
+              onChange={e => set('links', style.links.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)))} aria-label={`URL ${i + 1}`} />
+            {!readOnly && (
+              <button type="button" onClick={() => set('links', style.links.filter((_, j) => j !== i))} className="p-2 text-gray-400 hover:text-red-600" aria-label={`${t('remove')} ${i + 1}`}>
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+
+      <label className="block text-sm">
+        <span className="block text-gray-700 mb-1">{t('footerLines')}</span>
+        <textarea disabled={readOnly} value={footerText} onChange={e => { setSaved(false); setFooterText(e.target.value) }} rows={4} className={field} />
+        <span className="block text-xs text-gray-500 mt-1">{t('footerLinesHelp')}</span>
+      </label>
+
+      {error && <p className="text-sm text-red-700">{error}</p>}
+      {!readOnly && (
+        <div className="flex items-center gap-3">
+          <button type="button" onClick={save} disabled={saving} className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-[#647C47] rounded-lg hover:bg-[#4f6238] disabled:opacity-50">
+            {saving && <Loader2 className="w-4 h-4 animate-spin" />}{t('save')}
+          </button>
+          {saved && <span className="text-sm text-green-700">{t('saved')}</span>}
+        </div>
+      )}
+    </div>
+  )
+}
+
