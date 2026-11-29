@@ -8991,6 +8991,7 @@ export interface Database {
           document_templates: string[]
           document_contacts: Json
           offices: Json
+          public_page_style: Json | null
           route_taxes: Json
           default_currency: string | null
           rate_currency: string
@@ -9025,6 +9026,7 @@ export interface Database {
           document_templates?: string[]
           document_contacts: Json
           offices: Json
+          public_page_style?: Json | null
           route_taxes?: Json
           default_currency?: string | null
           rate_currency?: string
@@ -9059,6 +9061,7 @@ export interface Database {
           document_templates?: string[]
           document_contacts?: Json
           offices?: Json
+          public_page_style?: Json | null
           route_taxes?: Json
           default_currency?: string | null
           rate_currency?: string

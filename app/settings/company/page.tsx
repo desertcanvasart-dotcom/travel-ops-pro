@@ -13,6 +13,7 @@ import { Building2 } from 'lucide-react'
 import PaymentTermsCard from '@/app/components/PaymentTermsCard'
 import CompanyProfileCard from '@/app/components/CompanyProfileCard'
 import LicenceCard from '@/app/components/LicenceCard'
+import PublicPageStyleCard from '@/app/components/PublicPageStyleCard'
 
 export default function CompanySettingsPage() {
   return (
@@ -38,6 +39,8 @@ export default function CompanySettingsPage() {
         </div>
       </div>
       <CompanyProfileCard />
+      {/* How the order form customers reach from the website looks. */}
+      <PublicPageStyleCard />
       <PaymentTermsCard />
       {/* What this install is licensed as — read-only, from LICENSE_KEY. */}
       <LicenceCard />
