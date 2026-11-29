@@ -10,9 +10,17 @@ import {
   Sparkles, RefreshCw, Plus, CheckCheck, Check,
   AlertCircle, X, Languages, ChevronDown, Loader2,
   Trash2, UserPlus, Users, History, ArrowRight,
-  Settings, Filter, UserCheck, UserX
+  Settings, Filter, UserCheck, UserX, Ban, Paperclip
 } from 'lucide-react'
+import MessageMedia from '@/components/whatsapp/MessageMedia'
+import VoiceRecorder from '@/components/whatsapp/VoiceRecorder'
+import { SENDABLE_ACCEPT, checkSendable } from '@/lib/whatsapp/attachments'
+import { useRole } from '@/hooks/useRole'
+import { useBlockedNumbers } from '@/components/whatsapp/useBlockedNumbers'
+import { findBlocked, BLOCK_ROLES } from '@/lib/whatsapp-blocked'
 import { useConfirmDialog, useConfirm } from '@/components/ConfirmDialog'
+import MessageBox from '@/components/whatsapp/MessageBox'
+import PolishBar from '@/components/whatsapp/PolishBar'
 
 // Supported languages
 const QUICK_LANGUAGES = [
@@ -69,6 +77,10 @@ interface Message {
   direction: 'inbound' | 'outbound'
   message_body: string
   media_url: string | null
+  media_type?: string | null
+  media_storage_path?: string | null
+  media_filename?: string | null
+  metadata?: unknown
   status: string
   sent_at: string
 }
@@ -550,7 +562,13 @@ function AgentsManagementModal({
 export default function WhatsAppInboxPage() {
   const router = useRouter()
   const dialog = useConfirmDialog()
+  // Blocked numbers (20270120): owners, admins and managers block a sender.
+  const { canAccess } = useRole()
+  const canBlock = canAccess([...BLOCK_ROLES])
+  const blockedNumbers = useBlockedNumbers()
+  const [blockBusy, setBlockBusy] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
+  const composerFormRef = useRef<HTMLFormElement>(null)
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
@@ -559,6 +577,11 @@ export default function WhatsAppInboxPage() {
   const [loading, setLoading] = useState(true)
   const [messagesLoading, setMessagesLoading] = useState(false)
   const [sending, setSending] = useState(false)
+  // A file chosen with the attach button; the typed text goes with it as the caption.
+  const [attachedFile, setAttachedFile] = useState<File | null>(null)
+  // A voice note being recorded or reviewed takes the message box's place.
+  const [voiceActive, setVoiceActive] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const [showNewChat, setShowNewChat] = useState(false)
   const [newPhoneNumber, setNewPhoneNumber] = useState('')
 
@@ -695,6 +718,27 @@ export default function WhatsAppInboxPage() {
   }
 
   // Claim conversation
+  // The open conversation's block, if its number is blocked.
+  const selectedBlock = selectedConversation ? findBlocked(blockedNumbers.blocked, selectedConversation.phone_number) : null
+
+  const toggleBlock = async () => {
+    if (!selectedConversation || blockBusy) return
+    const phone = selectedConversation.phone_number
+    if (!selectedBlock) {
+      const ok = await dialog.confirm({
+        title: 'Block this number?',
+        message: `New WhatsApp messages from ${phone} will be ignored: not shown in the inbox, not counted as unread, and no AI draft. They can still send to your number. This blocks inside the app only. You can unblock it any time.`,
+        variant: 'danger',
+        confirmText: 'Block',
+      })
+      if (!ok) return
+    }
+    setBlockBusy(true)
+    const r = selectedBlock ? await blockedNumbers.unblock(phone) : await blockedNumbers.block(phone)
+    setBlockBusy(false)
+    if (!r.ok) dialog.alert(selectedBlock ? 'Could not unblock' : 'Could not block', r.error, 'warning')
+  }
+
   const claimConversation = async () => {
     if (currentAgentId) {
       assignConversation(currentAgentId, 'claim')
@@ -775,11 +819,34 @@ export default function WhatsAppInboxPage() {
   // Send message
   const sendMessage = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!newMessage.trim() || !selectedConversation || sending) return
+    if ((!newMessage.trim() && !attachedFile) || !selectedConversation || sending) return
     setSending(true)
     try {
       let messageToSend = newMessage.trim()
       if (translationEnabled && translatedMessage) messageToSend = translatedMessage
+      // A file: sent with the typed text as its caption (/api/whatsapp/attachment).
+      if (attachedFile) {
+        const form = new FormData()
+        form.append('conversation_id', selectedConversation.id)
+        form.append('file', attachedFile)
+        if (messageToSend) form.append('caption', messageToSend)
+        const res = await fetch('/api/whatsapp/attachment', { method: 'POST', body: form })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok || !data.success) {
+          dialog.alert('File not sent', data.error || 'The file could not be sent.', 'warning')
+          return
+        }
+        setMessages(prev => [...prev, data.message])
+        if (data.warning) dialog.alert('Sent', data.warning, 'info')
+        const name = attachedFile.name
+        setAttachedFile(null)
+        setNewMessage('')
+        setTranslatedMessage('')
+        setConversations(prev => prev.map(c =>
+          c.id === selectedConversation.id ? { ...c, last_message: messageToSend || `📎 ${name}`, last_message_at: new Date().toISOString() } : c
+        ))
+        return
+      }
       const res = await fetch('/api/whatsapp/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -787,7 +854,9 @@ export default function WhatsAppInboxPage() {
       })
       if (res.ok) {
         const data = await res.json()
-        setMessages(prev => [...prev, data.message])
+        // A long text goes as several messages: show every part sent.
+        setMessages(prev => [...prev, ...(Array.isArray(data.messages) && data.messages.length ? data.messages : [data.message])])
+        if (data.warning) dialog.alert('Sent in parts', data.warning, 'info')
         setNewMessage('')
         setTranslatedMessage('')
         setConversations(prev => prev.map(c => 
@@ -880,6 +949,7 @@ export default function WhatsAppInboxPage() {
     fetchMessages(conv.id, true)
     fetchActivity(conv.id)
     if (conv.unread_count > 0) markAsRead(conv.id)
+    setAttachedFile(null)
     setNewMessage('')
     setTranslatedMessage('')
     setIncomingTranslations({})
@@ -1051,7 +1121,10 @@ export default function WhatsAppInboxPage() {
                   <div className="w-10 h-10 bg-gray-200 rounded-full flex items-center justify-center"><User className="w-5 h-5 text-gray-500" /></div>
                   <div>
                     <p className="text-sm font-medium text-gray-900">{selectedConversation.client_name || selectedConversation.clients?.full_name || selectedConversation.phone_number}</p>
-                    <p className="text-xs text-gray-500">{selectedConversation.phone_number}</p>
+                    <p className="text-xs text-gray-500">
+                      {selectedConversation.phone_number}
+                      {selectedBlock && <span className="ml-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-50 text-red-700 text-[10px] font-medium"><Ban className="w-3 h-3" />Blocked: new messages are ignored</span>}
+                    </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -1067,6 +1140,17 @@ export default function WhatsAppInboxPage() {
                   <button onClick={() => setShowActivity(!showActivity)} className={`p-2 rounded-lg ${showActivity ? 'bg-primary-100 text-primary-600' : 'text-gray-500 hover:bg-gray-100'}`} title="Activity History">
                     <History className="w-4 h-4" />
                   </button>
+                  {canBlock && (
+                    <button
+                      onClick={toggleBlock}
+                      disabled={blockBusy}
+                      className={`p-2 rounded-lg disabled:opacity-50 ${selectedBlock ? 'bg-red-50 text-red-700 hover:bg-red-100' : 'text-gray-500 hover:bg-gray-100'}`}
+                      title={selectedBlock ? 'Unblock number' : 'Block number'}
+                      aria-label={selectedBlock ? 'Unblock number' : 'Block number'}
+                    >
+                      {blockBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Ban className="w-4 h-4" />}
+                    </button>
+                  )}
                   <button onClick={(e) => { e.stopPropagation(); setConversationToDelete(selectedConversation) }} className="p-2 text-red-500 hover:bg-red-50 rounded-lg" title="Delete"><Trash2 className="w-4 h-4" /></button>
                   <button onClick={parseConversation} disabled={messages.length === 0} className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-50">
                     <Sparkles className="w-4 h-4" />Parse
@@ -1113,7 +1197,8 @@ export default function WhatsAppInboxPage() {
                                 : <button onClick={() => handleTranslateMessage(msg.id, msg.message_body)} className="text-xs text-blue-600 hover:text-blue-700">🌐 Translate</button>}
                             </div>
                           )}
-                          <p className="text-sm text-gray-900 whitespace-pre-wrap">{isInbound && hasTranslation && !showOriginal ? incomingTranslations[msg.id] : msg.message_body}</p>
+                          <MessageMedia message={msg} />
+                          {msg.message_body && <p className="text-sm text-gray-900 whitespace-pre-wrap">{isInbound && hasTranslation && !showOriginal ? incomingTranslations[msg.id] : msg.message_body}</p>}
                           {isInbound && hasTranslation && !showOriginal && <p className="text-xs text-gray-400 mt-1 italic">Original: {msg.message_body}</p>}
                           <div className="flex items-center justify-end gap-1 mt-1">
                             <span className="text-xs text-gray-500">{new Date(msg.sent_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>
@@ -1163,18 +1248,63 @@ export default function WhatsAppInboxPage() {
               {translationEnabled && translatedMessage && !isTranslating && (
                 <div className="mt-2 p-2 bg-blue-50 border border-blue-200 rounded-lg">
                   <p className="text-xs text-blue-600 font-medium mb-1">{getLanguageInfo(customerLanguage).flag} Will send:</p>
-                  <p className="text-sm text-gray-700">{translatedMessage}</p>
+                  <p className="text-sm text-gray-700 whitespace-pre-wrap">{translatedMessage}</p>
                 </div>
               )}
             </div>
 
             {/* Message Input */}
-            <form onSubmit={sendMessage} className="p-4 bg-white border-t border-gray-200">
-              <div className="flex items-center gap-3">
-                <input type="text" value={newMessage} onChange={(e) => setNewMessage(e.target.value)} placeholder={translationEnabled ? `Type in English → sends in ${getLanguageInfo(customerLanguage).name}` : "Type a message..."} className="flex-1 px-4 py-2 text-sm border border-gray-200 rounded-full focus:outline-none focus:ring-2 focus:ring-[#25D366]" />
-                <button type="submit" disabled={!newMessage.trim() || sending || (translationEnabled && isTranslating)} className="p-2.5 bg-[#25D366] text-white rounded-full hover:bg-[#20bd5a] disabled:opacity-50">
-                  {sending ? <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div> : <Send className="w-5 h-5" />}
-                </button>
+            <form ref={composerFormRef} onSubmit={sendMessage} className="p-4 bg-white border-t border-gray-200">
+              <PolishBar conversationId={selectedConversation.id} text={newMessage} setText={setNewMessage} disabled={sending} />
+              {attachedFile && (
+                <div className="mb-2 flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm">
+                  <Paperclip className="w-4 h-4 shrink-0 text-gray-500" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate text-gray-800">{attachedFile.name}</span>
+                  <span className="shrink-0 text-xs text-gray-500">{attachedFile.size < 1024 * 1024 ? `${Math.max(1, Math.round(attachedFile.size / 1024))} KB` : `${(attachedFile.size / (1024 * 1024)).toFixed(1)} MB`}</span>
+                  <button type="button" onClick={() => setAttachedFile(null)} className="shrink-0 rounded p-0.5 text-gray-400 hover:text-gray-700" aria-label="Remove the file"><X className="w-4 h-4" /></button>
+                </div>
+              )}
+              <div className="flex items-end gap-3">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept={SENDABLE_ACCEPT}
+                  className="hidden"
+                  onChange={e => {
+                    const f = e.target.files?.[0]
+                    e.target.value = ''
+                    if (!f) return
+                    const check = checkSendable({ name: f.name, type: f.type, size: f.size })
+                    if (!check.ok) { dialog.alert('File not attached', check.error, 'warning'); return }
+                    setAttachedFile(f)
+                  }}
+                />
+                {!voiceActive && (
+                  <>
+                    <button type="button" onClick={() => fileInputRef.current?.click()} disabled={sending} className="p-2.5 text-gray-500 hover:text-gray-800 rounded-full hover:bg-gray-100 disabled:opacity-50" title="Attach a photo, video or document" aria-label="Attach a file">
+                      <Paperclip className="w-5 h-5" />
+                    </button>
+                    <MessageBox value={newMessage} onChange={setNewMessage} onSend={() => composerFormRef.current?.requestSubmit()} placeholder={translationEnabled ? `Type in English → sends in ${getLanguageInfo(customerLanguage).name}` : "Type a message... (Shift+Enter for a new line)"} className="flex-1 px-4 py-2 text-sm border border-gray-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#25D366]" />
+                  </>
+                )}
+                {/* Text or a file → Send; nothing typed → the microphone (as in WhatsApp). */}
+                {!voiceActive && (newMessage.trim() || attachedFile) && (
+                  <button type="submit" disabled={sending || (translationEnabled && isTranslating)} className="p-2.5 bg-[#25D366] text-white rounded-full hover:bg-[#20bd5a] disabled:opacity-50">
+                    {sending ? <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div> : <Send className="w-5 h-5" />}
+                  </button>
+                )}
+                <VoiceRecorder
+                  conversationId={selectedConversation.id}
+                  showIdleButton={!newMessage.trim() && !attachedFile}
+                  onActiveChange={setVoiceActive}
+                  onError={msg => { dialog.alert('Voice message', msg, 'warning') }}
+                  onSent={saved => {
+                    setMessages(prev => [...prev, saved as Message])
+                    setConversations(prev => prev.map(c =>
+                      c.id === selectedConversation.id ? { ...c, last_message: '🎤 Voice message', last_message_at: new Date().toISOString() } : c
+                    ))
+                  }}
+                />
               </div>
             </form>
           </>

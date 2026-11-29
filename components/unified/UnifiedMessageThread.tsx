@@ -13,12 +13,20 @@ import {
   Send, User, Clock, Loader2, CheckCheck, Check,
   AlertCircle, Plus, History, Paperclip, Download,
   MessageSquare, Mail, UserPlus, UserX, ChevronDown,
-  ExternalLink, Languages, Sparkles, Trash2, Archive, MailOpen, X, Plane, Route, RotateCcw
+  ExternalLink, Languages, Sparkles, Trash2, Archive, MailOpen, X, Plane, Route, RotateCcw, Ban
 } from 'lucide-react'
+import MessageMedia from '@/components/whatsapp/MessageMedia'
+import VoiceRecorder from '@/components/whatsapp/VoiceRecorder'
+import { SENDABLE_ACCEPT, checkSendable } from '@/lib/whatsapp/attachments'
+import { useRole } from '@/hooks/useRole'
+import { useBlockedNumbers } from '@/components/whatsapp/useBlockedNumbers'
+import { findBlocked, BLOCK_ROLES } from '@/lib/whatsapp-blocked'
 import { sanitizeHtml } from '@/lib/sanitize-html'
 import { escapeHtml } from '@/lib/html-escape'
 import { createClientHref as clientFormHref } from '@/lib/unified/create-client-link'
 import { ChannelBadge } from './ChannelBadge'
+import MessageBox from '@/components/whatsapp/MessageBox'
+import PolishBar from '@/components/whatsapp/PolishBar'
 import { UnifiedConversation, UnifiedMessage, ConversationChannel, EmailAttachment } from '@/types/unified'
 
 // Helper to extract and separate quoted content from emails
@@ -255,15 +263,44 @@ export function UnifiedMessageThread({
   const isPortal = conversation?.channel === 'portal' || isTrip
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const messagesContainerRef = useRef<HTMLDivElement>(null)
+  const composerFormRef = useRef<HTMLFormElement>(null)
   const [messages, setMessages] = useState<UnifiedMessage[]>([])
   const [newMessage, setNewMessage] = useState('')
   const [loading, setLoading] = useState(false)
   const [sending, setSending] = useState(false)
+  // A WhatsApp file chosen with the attach button; the typed text is its caption.
+  const [attachedFile, setAttachedFile] = useState<File | null>(null)
+  // A voice note being recorded or reviewed takes the message box's place.
+  const [voiceActive, setVoiceActive] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   // One key per email reply (lib/email/send-with-guard): kept until it is sent.
   const replyKeyRef = useRef<string>(newRequestKey())
   const confirmSendConflict = useSendConflictConfirm()
   const { confirm: confirmDialog, alert: alertDialog } = useConfirmDialog()
   const dialog = { alert: alertDialog }
+  // Blocked WhatsApp numbers (20270120): owners, admins and managers block a sender.
+  const { canAccess } = useRole()
+  const canBlock = canAccess([...BLOCK_ROLES])
+  const blockedNumbers = useBlockedNumbers()
+  const [blockBusy, setBlockBusy] = useState(false)
+  const selectedBlock = conversation?.channel === 'whatsapp' ? findBlocked(blockedNumbers.blocked, conversation.contact_info) : null
+  const toggleBlock = async () => {
+    const phone = conversation?.contact_info
+    if (conversation?.channel !== 'whatsapp' || !phone || blockBusy) return
+    if (!selectedBlock) {
+      const ok = await confirmDialog({
+        title: 'Block this number?',
+        message: `New WhatsApp messages from ${phone} will be ignored: not shown in the inbox, not counted as unread, and no AI draft. They can still send to your number. This blocks inside the app only. You can unblock it any time.`,
+        variant: 'danger',
+        confirmText: 'Block',
+      })
+      if (!ok) return
+    }
+    setBlockBusy(true)
+    const r = selectedBlock ? await blockedNumbers.unblock(phone) : await blockedNumbers.block(phone)
+    setBlockBusy(false)
+    if (!r.ok) await dialog.alert(selectedBlock ? 'Could not unblock' : 'Could not block', r.error, 'warning')
+  }
   const [dismissingLead, setDismissingLead] = useState(false)
   // Portal replies: the message stored fine, but the traveller may not have
   // been told (no address, mail not connected, no live link). The booking
@@ -344,6 +381,9 @@ export function UnifiedMessageThread({
           rule_applied: msg.rule_applied ?? null,
           media_url: msg.media_url,
           media_type: msg.media_type,
+          media_storage_path: msg.media_storage_path,
+          media_filename: msg.media_filename,
+          metadata: msg.metadata,
           attachments: msg.attachments,
           status: msg.status || (msg.is_read ? 'read' : 'delivered'),
           is_read: msg.is_read,
@@ -395,6 +435,7 @@ export function UnifiedMessageThread({
       setShowOriginalMap({})
       setNewMessage('')
       setTranslatedMessage('')
+      setAttachedFile(null)
     } else {
       setMessages([])
     }
@@ -480,7 +521,8 @@ export function UnifiedMessageThread({
   // Send message
   const sendMessage = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!newMessage.trim() || !conversation || sending) return
+    const withFile = conversation?.channel === 'whatsapp' && attachedFile
+    if ((!newMessage.trim() && !withFile) || !conversation || sending) return
     setSending(true)
     setSendNotice(null)
     try {
@@ -491,6 +533,26 @@ export function UnifiedMessageThread({
       // Use translated message if translation is enabled
       if (translationEnabled && translatedMessage) {
         messageToSend = translatedMessage
+      }
+
+      // A WhatsApp file: sent with the typed text as its caption.
+      if (withFile) {
+        const form = new FormData()
+        form.append('conversation_id', conversation.id)
+        form.append('file', withFile)
+        if (messageToSend) form.append('caption', messageToSend)
+        const res = await fetch('/api/whatsapp/attachment', { method: 'POST', body: form })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok || !data.success) {
+          setSendNotice(data.error || 'The file could not be sent.')
+          return
+        }
+        setAttachedFile(null)
+        setNewMessage('')
+        setTranslatedMessage('')
+        if (data.warning) setSendNotice(data.warning)
+        fetchMessages(false)
+        return
       }
 
       if (conversation.channel === 'whatsapp') {
@@ -550,6 +612,12 @@ export function UnifiedMessageThread({
         // to a notified send. Mirrors PortalMessagesPanel on the booking page.
         // A trip reply emails the traveller that it is waiting; when it could
         // not, say why, as for portal replies.
+        // A long WhatsApp text goes as several messages; say so (and if only
+        // some of them went, say that).
+        if (conversation.channel === 'whatsapp') {
+          const json = await res.json().catch(() => null)
+          if (json?.warning) setSendNotice(json.warning)
+        }
         if (conversation.channel === 'trip') {
           const json = await res.json().catch(() => null)
           // 'grouped' is not a failure: the email for a reply just before covers it.
@@ -1025,7 +1093,10 @@ export function UnifiedMessageThread({
                   </button>
                 )}
               </div>
-              <p className="text-xs text-gray-500 truncate">{conversation.contact_info}</p>
+              <p className="text-xs text-gray-500 truncate">
+                {conversation.contact_info}
+                {selectedBlock && <span className="ml-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-50 text-red-700 text-[10px] font-medium"><Ban className="w-3 h-3" />Blocked: new messages are ignored</span>}
+              </p>
               {(conversation.channel === 'email' || isPortal) && conversation.subject && (
                 <p className="text-xs text-gray-700 font-medium truncate mt-0.5 max-w-[300px]" title={conversation.subject}>
                   {conversation.subject}
@@ -1193,6 +1264,19 @@ export function UnifiedMessageThread({
               </button>
             )}
 
+            {conversation.channel === 'whatsapp' && canBlock && conversation.contact_info && (
+              <button
+                type="button"
+                onClick={toggleBlock}
+                disabled={blockBusy}
+                className={`p-1.5 rounded transition-colors disabled:opacity-50 ${selectedBlock ? 'bg-red-50 text-red-700 hover:bg-red-100' : 'text-gray-400 hover:text-red-500 hover:bg-red-50'}`}
+                title={selectedBlock ? 'Unblock number' : 'Block number'}
+                aria-label={selectedBlock ? 'Unblock number' : 'Block number'}
+              >
+                {blockBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Ban className="w-3.5 h-3.5" />}
+              </button>
+            )}
+
             {/* Delete — not for portal: see isPortal above; not again in Trash. */}
             {!isPortal && !conversation.is_hidden && (
               <button
@@ -1303,6 +1387,9 @@ export function UnifiedMessageThread({
                               {ruleNote(msg.rule_applied)}
                             </div>
                           ) : null}
+
+                          {/* A WhatsApp photo, video, voice note or document */}
+                          {msg.channel === 'whatsapp' && <MessageMedia message={msg} />}
 
                           {/* Message content */}
                           {msg.isHtml ? (
@@ -1461,38 +1548,85 @@ export function UnifiedMessageThread({
         {translationEnabled && translatedMessage && !isTranslating && (
           <div className="mt-2 p-2 bg-blue-50 border border-blue-200 rounded-lg">
             <p className="text-xs text-blue-600 font-medium mb-1">{getLanguageInfo(customerLanguage).flag} {t('willSend')}</p>
-            <p className="text-sm text-gray-700">{translatedMessage}</p>
+            <p className="text-sm text-gray-700 whitespace-pre-wrap">{translatedMessage}</p>
           </div>
         )}
       </div>
 
       {/* Message Input */}
-      <form onSubmit={sendMessage} className="p-4 bg-white border-t border-gray-200">
-        <div className="flex items-center gap-3">
-          <input
-            type="text"
-            value={newMessage}
-            onChange={(e) => setNewMessage(e.target.value)}
-            placeholder={
-              translationEnabled
-                ? t('typeInEnglish', { language: getLanguageInfo(customerLanguage).name })
-                : conversation.channel === 'whatsapp' ? t('typeMessageViaWhatsApp') : t('typeMessageViaEmail')
-            }
-            className="flex-1 px-4 py-2 text-sm border border-gray-200 rounded-full focus:outline-none focus:ring-2"
-            style={{ '--tw-ring-color': colors.accent } as any}
-          />
-          <button
-            type="submit"
-            disabled={!newMessage.trim() || sending || (translationEnabled && isTranslating)}
-            className="p-2.5 text-white rounded-full hover:opacity-90 disabled:opacity-50"
-            style={{ backgroundColor: colors.accent }}
-          >
-            {sending ? (
-              <Loader2 className="w-5 h-5 animate-spin" />
-            ) : (
-              <Send className="w-5 h-5" />
-            )}
-          </button>
+      <form ref={composerFormRef} onSubmit={sendMessage} className="p-4 bg-white border-t border-gray-200">
+        {conversation.channel === 'whatsapp' && (
+          <PolishBar conversationId={conversation.id} text={newMessage} setText={setNewMessage} disabled={sending} />
+        )}
+        {conversation.channel === 'whatsapp' && attachedFile && (
+          <div className="mb-2 flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm">
+            <Paperclip className="w-4 h-4 shrink-0 text-gray-500" aria-hidden />
+            <span className="min-w-0 flex-1 truncate text-gray-800">{attachedFile.name}</span>
+            <span className="shrink-0 text-xs text-gray-500">{attachedFile.size < 1024 * 1024 ? `${Math.max(1, Math.round(attachedFile.size / 1024))} KB` : `${(attachedFile.size / (1024 * 1024)).toFixed(1)} MB`}</span>
+            <button type="button" onClick={() => setAttachedFile(null)} className="shrink-0 rounded p-0.5 text-gray-400 hover:text-gray-700" aria-label="Remove the file"><X className="w-4 h-4" /></button>
+          </div>
+        )}
+        <div className="flex items-end gap-3">
+          {conversation.channel === 'whatsapp' && !voiceActive && (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept={SENDABLE_ACCEPT}
+                className="hidden"
+                onChange={e => {
+                  const f = e.target.files?.[0]
+                  e.target.value = ''
+                  if (!f) return
+                  const check = checkSendable({ name: f.name, type: f.type, size: f.size })
+                  if (!check.ok) { setSendNotice(check.error); return }
+                  setSendNotice(null)
+                  setAttachedFile(f)
+                }}
+              />
+              <button type="button" onClick={() => fileInputRef.current?.click()} disabled={sending} className="p-2.5 text-gray-500 hover:text-gray-800 rounded-full hover:bg-gray-100 disabled:opacity-50" title="Attach a photo, video or document" aria-label="Attach a file">
+                <Paperclip className="w-5 h-5" />
+              </button>
+            </>
+          )}
+          {!voiceActive && (
+            <MessageBox
+              value={newMessage}
+              onChange={setNewMessage}
+              onSend={() => composerFormRef.current?.requestSubmit()}
+              placeholder={
+                translationEnabled
+                  ? t('typeInEnglish', { language: getLanguageInfo(customerLanguage).name })
+                  : conversation.channel === 'whatsapp' ? t('typeMessageViaWhatsApp') : t('typeMessageViaEmail')
+              }
+              className="flex-1 px-4 py-2 text-sm border border-gray-200 rounded-2xl focus:outline-none focus:ring-2"
+              style={{ '--tw-ring-color': colors.accent } as React.CSSProperties}
+            />
+          )}
+          {/* WhatsApp with nothing typed: the microphone takes the Send button's place. */}
+          {!voiceActive && !(conversation.channel === 'whatsapp' && !newMessage.trim() && !attachedFile) && (
+            <button
+              type="submit"
+              disabled={(!newMessage.trim() && !(conversation.channel === 'whatsapp' && attachedFile)) || sending || (translationEnabled && isTranslating)}
+              className="p-2.5 text-white rounded-full hover:opacity-90 disabled:opacity-50"
+              style={{ backgroundColor: colors.accent }}
+            >
+              {sending ? (
+                <Loader2 className="w-5 h-5 animate-spin" />
+              ) : (
+                <Send className="w-5 h-5" />
+              )}
+            </button>
+          )}
+          {conversation.channel === 'whatsapp' && (
+            <VoiceRecorder
+              conversationId={conversation.id}
+              showIdleButton={!newMessage.trim() && !attachedFile}
+              onActiveChange={setVoiceActive}
+              onError={msg => setSendNotice(msg)}
+              onSent={() => fetchMessages(false)}
+            />
+          )}
         </div>
       </form>
 

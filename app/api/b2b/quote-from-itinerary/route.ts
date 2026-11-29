@@ -5,7 +5,7 @@ import { getTieredActivityRate, applyActivityTiers } from '@/lib/rates/activity-
 import { createRateNormalizer, type RateNormalizer } from '@/lib/rates/rate-currency'
 import { makeDayTourVehicleFinder } from '@/lib/rates/day-tour-vehicle'
 import { getOrgRateCurrency } from '@/lib/org-rate-currency'
-import { loadSeasonWindows } from '@/lib/auto-pricing-service'
+import { getGuideRate, loadSeasonWindows, type ServiceTier } from '@/lib/auto-pricing-service'
 import { computeUplift, seasonForDate } from '@/lib/pricing/season-uplift'
 import { usableRate } from '@/lib/pricing/usable-rate'
 import { currencySymbol } from '@/lib/currency-totals'
@@ -18,6 +18,7 @@ import { quoteRefsInOrg, quoteRefNotFound, partnerIsInactive, inactivePartnerRes
 import { getExchangeRate, type ExchangeRates } from '@/lib/currency-service'
 import { parseFrozenFx, frozenToExchangeRates } from '@/lib/itinerary-fx'
 import { fetchRunExchangeRates } from '@/lib/rates/fx-source'
+import { mealCostForGroup, pickMealRate } from '@/lib/pricing/service-rates'
 
 // ============================================
 // B2B QUOTE FROM ITINERARY API
@@ -38,50 +39,19 @@ const supabaseAdmin = createServerClient()
 // HELPER FUNCTIONS (same as calculate-price/route.ts)
 // ============================================
 
-// The quoting company's guides only (suppliers.org_id, 20261205).
-async function selectGuideFromB2CTable(orgId: string | null, language: string = 'English', tier: string = 'standard'): Promise<{ rate: number; name: string; id: string } | null> {
+// A guiding day's rate: the company's own guide rates (Rates → Guides), for
+// the language, the day's city and date, as automatic pricing reads them
+// (getGuideRate). It read the old guides list instead: when no guide of the
+// tier had a day rate it took the FIRST guide of the language, and with none
+// of the language ANY guide at all (owner, 2026-11-19: a missing price is a
+// gap, never a guess). No rate keeps the line's stored cost.
+async function guideRateFor(
+  orgId: string | null, language: string, tier: string, normalizer: RateNormalizer,
+  city: string | null | undefined, date: string | null,
+): Promise<{ rate: number; name: string; id: string } | null> {
   if (!orgId) return null
-  const { data: guides, error } = await supabaseAdmin
-    .from('guides')
-    .select('id, name, daily_rate, languages, tier, is_preferred')
-    .eq('org_id', orgId)
-    .eq('is_active', true)
-    .contains('languages', [language])
-    .order('is_preferred', { ascending: false })
-
-  if (error || !guides || guides.length === 0) {
-    const { data: anyGuide } = await supabaseAdmin
-      .from('guides')
-      .select('id, name, daily_rate, tier')
-      .eq('org_id', orgId)
-      .eq('is_active', true)
-      .order('is_preferred', { ascending: false })
-      .limit(1)
-
-    if (!anyGuide || anyGuide.length === 0) return null
-
-    const anyRate = usableRate(anyGuide[0].daily_rate)
-    if (anyRate === null) return null
-
-    return {
-      rate: anyRate,
-      name: anyGuide[0].name || 'Guide',
-      id: anyGuide[0].id
-    }
-  }
-
-  // Prefer a guide of the right tier who HAS a rate. Most of this table has no
-  // daily_rate at all, and picking the first name in the list handed the caller
-  // a zero that wiped the itinerary's own guide cost.
-  const priced = guides.filter((g: any) => usableRate(g.daily_rate) !== null)
-  if (priced.length === 0) return null
-  const selectedGuide = priced.find((g: any) => g.tier === tier) || priced[0]
-
-  return {
-    rate: usableRate(selectedGuide.daily_rate)!,
-    name: selectedGuide.name || 'Guide',
-    id: selectedGuide.id
-  }
+  const found = await getGuideRate(orgId, language, tier as ServiceTier, normalizer, { city, date })
+  return found && found.dailyRate > 0 ? { rate: found.dailyRate, name: found.name, id: found.id } : null
 }
 
 // This company's entrance fee, in the rate currency the quote is built in
@@ -300,23 +270,19 @@ export async function POST(request: NextRequest) {
 
     // 4. Re-price each service using B2B rate tables
     // Meal rates fetched ONCE here (was a query per meal service inside the
-    // loop) and resolved by meal_type/base_rate_eur — the shape the meals
-    // rates UI writes — with the legacy lunch/dinner columns as fallback.
+    // loop). ONE restaurant's rate for the day's city, the trip's tier and
+    // date (lib/pricing/service-rates pickMealRate), as the engine prices it.
+    // It averaged every restaurant of every city and tier; no restaurant in
+    // the day's city now keeps the line's stored cost (owner, 2026-11-19: a
+    // missing price is a gap, never another city's).
     const { data: allMealRates } = await supabaseAdmin
       .from('meal_rates')
       .select('*')
       .eq('org_id', orgId)
       .eq('is_active', true)
-    const mealRateFor = (mealType: 'lunch' | 'dinner'): number => {
-      const typed = (allMealRates || []).filter(
-        (r: any) => r.meal_type?.toLowerCase() === mealType && (r.base_rate_eur || 0) > 0
-      )
-      if (typed.length > 0) {
-        return typed.reduce((sum: number, r: any) => sum + (r.base_rate_eur || 0), 0) / typed.length
-      }
-      const legacyCol = mealType === 'lunch' ? 'lunch_rate_eur' : 'dinner_rate_eur'
-      const legacy = (allMealRates || []).find((r: any) => (r[legacyCol] || 0) > 0)
-      return legacy ? legacy[legacyCol] : 0
+    const mealRateFor = (mealType: 'lunch' | 'dinner', city: string | null | undefined): number => {
+      const picked = pickMealRate(((allMealRates || []) as Record<string, any>[]).filter(r => !r.tier || r.tier === tier), { mealType, city, date: departureDate })
+      return picked ? mealCostForGroup(picked, numPax) / Math.max(numPax, 1) : 0
     }
 
     // A kept line's cost in the rate currency. itinerary_services.total_cost is
@@ -435,7 +401,7 @@ export async function POST(request: NextRequest) {
 
         // Guide
         if (serviceType === 'guide') {
-          const guide = await selectGuideFromB2CTable(orgId, language, tier)
+          const guide = await guideRateFor(orgId, language, tier, activityNormalizer, day.city || day.overnight_location, departureDate)
           if (guide) {
             unitCost = guide.rate
             lineTotal = guide.rate
@@ -460,7 +426,7 @@ export async function POST(request: NextRequest) {
 
         // Meals
         if (serviceType === 'meal') {
-          const mealRate = mealRateFor(serviceName.toLowerCase().includes('dinner') ? 'dinner' : 'lunch')
+          const mealRate = mealRateFor(serviceName.toLowerCase().includes('dinner') ? 'dinner' : 'lunch', day.city || day.overnight_location)
           if (mealRate > 0) {
             unitCost = mealRate
             lineTotal = unitCost * numPax
@@ -498,8 +464,8 @@ export async function POST(request: NextRequest) {
     // 5. Calculate tour leader cost
     let tourLeaderCost = 0
     if (tour_leader_included) {
-      const guide = await selectGuideFromB2CTable(orgId, language, tier)
       const leaderCity = (days || [])[0]?.city || (days || [])[0]?.overnight_location || ''
+      const guide = await guideRateFor(orgId, language, tier, activityNormalizer, leaderCity, departureDate)
       const vehicle = await findDayTourVehicle(leaderCity, numPax + 1, is_eur_passport)
       const guideRate = guide?.rate || 0
       const baseVehicle = await findDayTourVehicle(leaderCity, numPax, is_eur_passport)

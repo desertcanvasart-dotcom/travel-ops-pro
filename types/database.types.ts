@@ -25,6 +25,50 @@ export type Json =
 export interface Database {
   public: {
     Tables: {
+      city_zones: {
+        Row: {
+          id: string
+          org_id: string
+          city: string
+          key: string
+          label: string
+          is_default: boolean
+          rank: number
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          org_id: string
+          city: string
+          key: string
+          label: string
+          is_default?: boolean
+          rank?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          org_id?: string
+          city?: string
+          key?: string
+          label?: string
+          is_default?: boolean
+          rank?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "city_zones_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       dashboard_attention_dismissals: {
         Row: {
           id: string
@@ -225,6 +269,7 @@ export interface Database {
           room_type: string | null
           board_basis: string | null
           city: string | null
+          zone: string | null
           base_rate_eur: number | null
           base_rate_non_eur: number | null
           season: string | null
@@ -313,6 +358,7 @@ export interface Database {
           room_type?: string | null
           board_basis?: string | null
           city?: string | null
+          zone?: string | null
           base_rate_eur?: number | null
           base_rate_non_eur?: number | null
           season?: string | null
@@ -401,6 +447,7 @@ export interface Database {
           room_type?: string | null
           board_basis?: string | null
           city?: string | null
+          zone?: string | null
           base_rate_eur?: number | null
           base_rate_non_eur?: number | null
           season?: string | null
@@ -8040,6 +8087,7 @@ export interface Database {
           service_code: string
           restaurant_name: string
           meal_type: string | null
+          other_meal_types: string[]
           cuisine_type: string | null
           restaurant_type: string | null
           city: string | null
@@ -8068,6 +8116,7 @@ export interface Database {
           service_code: string
           restaurant_name: string
           meal_type?: string | null
+          other_meal_types?: string[]
           cuisine_type?: string | null
           restaurant_type?: string | null
           city?: string | null
@@ -8096,6 +8145,7 @@ export interface Database {
           service_code?: string
           restaurant_name?: string
           meal_type?: string | null
+          other_meal_types?: string[]
           cuisine_type?: string | null
           restaurant_type?: string | null
           city?: string | null
@@ -12494,7 +12544,8 @@ export interface Database {
           destination_city: string | null
           supplier_id: string | null
           duration: string | null
-          area: string | null
+          zone: string | null
+          covers_sights: string[]
           route_name: string | null
           includes: string | null
           rate_currency: string | null
@@ -12525,7 +12576,8 @@ export interface Database {
           destination_city?: string | null
           supplier_id?: string | null
           duration?: string | null
-          area?: string | null
+          zone?: string | null
+          covers_sights?: string[]
           route_name?: string | null
           includes?: string | null
           rate_currency?: string | null
@@ -12556,7 +12608,8 @@ export interface Database {
           destination_city?: string | null
           supplier_id?: string | null
           duration?: string | null
-          area?: string | null
+          zone?: string | null
+          covers_sights?: string[]
           route_name?: string | null
           includes?: string | null
           rate_currency?: string | null
@@ -13488,6 +13541,47 @@ export interface Database {
           },
         ]
       }
+      whatsapp_blocked_numbers: {
+        Row: {
+          id: string
+          org_id: string
+          phone_number: string
+          reason: string | null
+          blocked_by: string | null
+          blocked_message_count: number
+          last_blocked_at: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          org_id: string
+          phone_number: string
+          reason?: string | null
+          blocked_by?: string | null
+          blocked_message_count?: number
+          last_blocked_at?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          org_id?: string
+          phone_number?: string
+          reason?: string | null
+          blocked_by?: string | null
+          blocked_message_count?: number
+          last_blocked_at?: string | null
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_blocked_numbers_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       whatsapp_conversations: {
         Row: {
           id: string
@@ -13590,6 +13684,9 @@ export interface Database {
           message_body: string | null
           media_url: string | null
           media_type: string | null
+          media_storage_path: string | null
+          media_filename: string | null
+          metadata: Json
           status: string | null
           error_message: string | null
           sent_at: string | null
@@ -13603,6 +13700,9 @@ export interface Database {
           message_body?: string | null
           media_url?: string | null
           media_type?: string | null
+          media_storage_path?: string | null
+          media_filename?: string | null
+          metadata?: Json
           status?: string | null
           error_message?: string | null
           sent_at?: string | null
@@ -13616,6 +13716,9 @@ export interface Database {
           message_body?: string | null
           media_url?: string | null
           media_type?: string | null
+          media_storage_path?: string | null
+          media_filename?: string | null
+          metadata?: Json
           status?: string | null
           error_message?: string | null
           sent_at?: string | null

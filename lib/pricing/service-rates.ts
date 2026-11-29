@@ -21,9 +21,10 @@
 //
 // Client-safe (no server imports).
 
-import { sameGuideLanguage } from '@/lib/guides/guide-language'
+import { guideLanguageRank } from '@/lib/guides/guide-language'
 import { rateGuideMode } from '@/lib/guides/guide-mode'
 import { guideCityRank } from '@/lib/guides/guide-cities'
+import { mealRateRowId, rateServesMeal } from '@/lib/meals/meal-rate-meals'
 
 type Dated = { rate_valid_from?: string | null; rate_valid_to?: string | null }
 
@@ -45,7 +46,7 @@ export function rateValidOn(row: Dated, date: string | null | undefined): boolea
 
 const lc = (v: unknown) => String(v ?? '').trim().toLowerCase()
 
-/** 0 = the asked city, 1 = no city on the rate, 2 = another city. */
+/** 0 = the asked city, 1 = no city on the rate, 2 = another city (never priced). */
 function cityRank(row: { city?: string | null }, city: string | null | undefined): number {
   if (!city) return row.city ? 1 : 0
   if (!row.city) return 1
@@ -91,18 +92,28 @@ export interface GuideAsk {
  * predate grades price as before; any other ask must match a real row.
  */
 export function pickGuideRate<T extends Record<string, any>>(rows: T[], ask: GuideAsk): T | null {
+  // A rate serves the trip's language when it was written for it, or when
+  // its guide speaks it (the guide's languages, attached as guide_languages
+  // by lib/guides/guide-coverage): one rate per guide covers every language
+  // they work in (owner, 2026-11-18).
+  // A guide who works only in OTHER cities never prices this city's day: a
+  // missing guide there is a gap, not another city's guide (owner,
+  // 2026-11-19, "a missing price is a gap, never a guess").
   const ofLanguage = rows.filter(r =>
     r.is_active !== false &&
-    sameGuideLanguage(r.guide_language, ask.language) &&
+    guideLanguageRank(r, ask.language) < 2 &&
     rateGuideMode(r) === ask.mode &&
-    rateValidOn(r, ask.date)
+    rateValidOn(r, ask.date) &&
+    guideCityRank(r, ask.city) < 2
   )
   // A guide rate covers a LIST of cities (lib/guides/guide-cities): a Cairo
   // guide who also works Alexandria matches an Alexandria day like a rate
-  // written for Alexandria.
+  // written for Alexandria. Then the chosen guide, then a rate written for
+  // the language before one its guide merely speaks.
   const order = (list: T[]) => [...list].sort((a, b) =>
     guideCityRank(a, ask.city) - guideCityRank(b, ask.city) ||
     (ask.supplierId ? Number(b.supplier_id === ask.supplierId) - Number(a.supplier_id === ask.supplierId) : 0) ||
+    guideLanguageRank(a, ask.language) - guideLanguageRank(b, ask.language) ||
     stableCompare(a, b)
   )
   const exact = order(ofLanguage.filter(r => r.guide_type === ask.grade && r.tour_duration === ask.duration))
@@ -168,13 +179,19 @@ function asPicked(row: Record<string, any>, rate: number): PickedMeal {
 export function pickMealRate(rows: Record<string, any>[], ask: MealAsk): PickedMeal | null {
   const mealType = lc(ask.mealType)
   if (ask.rateId) {
-    const chosen = rows.find(r => r.id === ask.rateId)
+    // A grid entry for a further meal of one price is `<row id>~<meal>`.
+    const rowId = mealRateRowId(ask.rateId)
+    const chosen = rows.find(r => r.id === rowId)
     const rate = Number(chosen?.base_rate_eur) || 0
     return chosen && rate > 0 ? asPicked(chosen, rate) : null
   }
-  const valid = rows.filter(r => r.is_active !== false && rateValidOn(r, ask.date))
+  // Another city's restaurant never prices this city's meal: a missing meal
+  // there is a gap, not a guess (owner, 2026-11-19). A rate with no city
+  // still serves every city.
+  const valid = rows.filter(r => r.is_active !== false && rateValidOn(r, ask.date) && cityRank(r, ask.city) < 2)
   const typed = valid
-    .filter(r => lc(r.meal_type) === mealType && (Number(r.base_rate_eur) || 0) > 0)
+    // A price may cover several meals (meal_type + other_meal_types).
+    .filter(r => rateServesMeal(r, mealType) && (Number(r.base_rate_eur) || 0) > 0)
     .sort((a, b) =>
       cityRank(a, ask.city) - cityRank(b, ask.city) ||
       Number(b.is_preferred === true) - Number(a.is_preferred === true) ||

@@ -138,6 +138,7 @@ export default function ToursRatesPage() {
           <li>All amounts are per person per night: the price in a double, the single supplement, and the triple reduction off the double.</li>
           <li><strong>Duplicate</strong> (copy icon) opens a new rate pre-filled. It saves when the hotel name, city, tier, board basis, hotel company or Rate Card Validity differs from every existing rate; otherwise the save is refused and names that key.</li>
           <li>A rate with no tier (from an old spreadsheet import) shows <strong>No tier</strong> and is never picked automatically until it is given one.</li>
+          <li><strong>Area</strong>: in a city that has <Link href="/docs/zones" className="text-primary-600 hover:underline">Zones</Link>, the hotel&apos;s area is required (East Bank, West Bank&hellip;). The list shows it under the city, or <strong>No area yet</strong>, with a filter of that name. The spreadsheet column is <strong>Zone</strong>.</li>
         </ul>
 
         <h4 className="font-medium text-gray-900 mt-4 mb-2">How a hotel night is priced</h4>
@@ -153,7 +154,8 @@ export default function ToursRatesPage() {
           <li>One row per ship, sailing and cabin type: Supplier, Ship (one of the supplier&apos;s ships, or a new one), Ship Category, Embarkation and Disembarkation City (the route name is made from them), Sailing days (empty = any day), Duration (Nights), Cabin Type, Tier, Preferred Cruise, Rate currency, Rate periods, Rate Card Validity, Cruise Code (made as <code>CRUISE-&lt;SHIP&gt;-&lt;N&gt;N-&lt;CAB&gt;</code> when blank), Sightseeing Included, Active and Notes.</li>
           <li>Each period takes PP Dbl, Sgl Supp and Tpl Red per person per night, EU and non-EU, and the guide&apos;s bed (blank = unpriced, 0 = free). They are stored as cabin rates: single = double + supplement, triple = double − reduction (0 = no triple cabin). A suite is priced as its own row with Cabin Type Suite.</li>
           <li>A second rate for the same ship, cabin type, route, nights, supplier and Rate Card Validity is refused and names that key. A Cruise Code already in use is refused with that reason.</li>
-          <li>Automatic pick: active ships at the tier, narrowed to the embarkation port when one matches. Sailings as long as the programme&apos;s cruise come first; within them, a rate card valid on the sailing date first, then Preferred, then newest. Cost: the double rate × nights per person; a single pays the single − double gap per night.</li>
+          <li><strong>Preferred Cruise:</strong> one starred ship per tier, route (embarkation &rarr; disembarkation city) and length. Starring a ship removes the star from the ship it competes with (same tier, same two cities, same number of nights; a ship with no length competes with any), and a notice names it. Ships on other routes or lengths keep their stars. The sailing day does not split the star.</li>
+          <li>Automatic pick: active ships at the tier, narrowed to the embarkation port when one matches. Then narrowed to sailings as long as the programme&apos;s cruise, and then to sailings that end where the trip goes ashore (the city of the first day after the cruise). Each step applies only when a ship is left, so a length or port no ship matches is priced from the wider list. Within them, a rate card valid on the sailing date first, then Preferred, then newest. Cost: the double rate × nights per person; a single pays the single − double gap per night.</li>
         </ul>
 
         <h4 className="font-medium text-gray-900 mt-4 mb-2">Sleeping Trains (&ldquo;Sleeping Train Rates&rdquo;)</h4>
@@ -306,24 +308,28 @@ export default function ToursRatesPage() {
         </p>
         <p className="text-gray-600 mb-3">How automatic pricing picks a guide rate for a day:</p>
         <ul className="list-disc list-inside space-y-1 text-gray-700">
-          <li>The rate&apos;s language, guide type and guide mode must match the quote. A throughout quote is priced only from Throughout rates; with none, the guide shows as &ldquo;No rate&rdquo;.</li>
-          <li>A rate for the day&apos;s city comes first, then a rate with no city, then another city&apos;s rate.</li>
+          <li>The rate must serve the quote&apos;s language, and its guide type and guide mode must match. A throughout quote is priced only from Throughout rates; with none, the guide shows as &ldquo;No rate&rdquo;.</li>
+          <li>A rate serves its own language and <strong>every language its guide speaks</strong> (the guide&apos;s languages, edited beside the guide&apos;s cities on this page). So one rate per guide is enough: a guide who speaks English and French, with one English rate, is priced for French trips too. No copy of the rate per language is needed.</li>
+          <li>A guide who works in the day&apos;s city comes first, then a guide who works in every city. A guide who works only in <strong>other</strong> cities never prices the day: with none for that city the day is a gap that names it (&ldquo;No English guide rate for Aswan&rdquo;). Then the guide you chose, then a rate written for the language before one whose guide speaks it.</li>
+          <li>The language picker on quotes, the B2B calculator and departures offers every language a rate serves this way, and the Quote Builder&apos;s guide list shows those guides under each language they speak.</li>
           <li><strong>Full Day</strong> prices an ordinary guiding day. <strong>Half Day</strong> prices a day only when the trip marks it as a half day (a half-day tour, or a day whose transport is set to a half day). With no Half Day rate, that day is priced at the Full Day rate and the line says so.</li>
           <li><strong>Meet &amp; Assist day</strong> prices a throughout guide&apos;s days without sightseeing (arrival and departure).</li>
+          <li>Only these rates price a guide, in automatic pricing and in B2B quotes made from an itinerary. A guide&apos;s general day rate on the old guide list is never used, and neither is the first guide found when none fits: with no rate for the language, city and date, the guide is a gap.</li>
           <li><strong>Extended</strong> and <strong>Hourly</strong> rates are never used by automatic pricing. You can pick them on supplier vouchers and in the Pricing Grid.</li>
           <li>The throughout guide&apos;s bed is not here. Enter it as <strong>Guide bed / night</strong> on the hotel&apos;s rate periods in Rates › Hotels.</li>
         </ul>
 
         <h3 className="text-lg font-medium text-gray-900 mt-6 mb-3">Meals</h3>
         <p className="text-gray-600 mb-3">
-          Fields: Restaurant name, Meal type, Cuisine, Restaurant type, City, Tier, Meal category, Dietary
+          Fields: Restaurant name, Meal type, Also for (more meals), Cuisine, Restaurant type, City, Tier, Meal category, Dietary
           options, Rate, Rate currency, Per Person Rate, Season, Valid From, Valid To, Supplier,
           Notes, Active and Preferred (the star). Tiles: Total Rates, Active, Linked, Avg. rate, Cities.
         </p>
         <ul className="list-disc list-inside space-y-1 text-gray-700">
-          <li>Automatic pricing prices each lunch or dinner the trip buys at <strong>one</strong> restaurant&apos;s rate of the trip&apos;s tier: the day&apos;s city first, a starred (Preferred) restaurant first, then by restaurant name. It does not average restaurants.</li>
+          <li>Automatic pricing prices each lunch or dinner the trip buys at <strong>one</strong> restaurant&apos;s rate of the trip&apos;s tier: the day&apos;s city (or a restaurant rate with no city), a starred (Preferred) restaurant first, then by restaurant name. It does not average restaurants, and another city&apos;s restaurant never prices the meal: with none in the city the meal is a gap that names the city.</li>
           <li>With <strong>Per Person Rate</strong> unticked, the rate is one price for the whole group. Ticked, it is per traveller. A restaurant has no minimum group.</li>
           <li>A supplier voucher and the Pricing Grid charge a per-group meal once and a per-person meal for the party.</li>
+          <li><strong>One price for several meals.</strong> When a restaurant charges the same for lunch and dinner, enter it once: pick the first meal in <strong>Meal type</strong> and tick the others under <strong>Also for</strong>. Pricing uses the price for every meal it lists. The Pricing Grid shows it once per meal, so a day can take lunch and dinner from it. In the CSV, the further meals go in <strong>Other Meal Types</strong> (for example <code>dinner</code>, or <code>dinner; breakfast</code>). A blank cell leaves the stored list as it is.</li>
         </ul>
 
         <h3 className="text-lg font-medium text-gray-900 mt-6 mb-3">Attractions</h3>
@@ -406,14 +412,25 @@ export default function ToursRatesPage() {
         </ul>
         <p className="text-gray-600 mb-2">
           <strong>Duplicates:</strong> a rate with the same service type, city, destination, supplier, route name, trip
-          shape and validity dates as an existing one is refused, and so is a service code already in use. A second
-          supplier for the same service, a differently named route, or next year&apos;s dates make a separate rate.
+          shape and validity dates as an existing one is refused, and so is a service code already in use. The message
+          names the rate that exists (its code, route, supplier and validity dates), so you can find it and edit it.
+          The same applies when you edit a rate: changing its supplier, city, route name or dates so that it matches
+          another rate is refused. Editing anything else (a price, the notes) always saves. A second supplier for the
+          same service, a differently named route, or next year&apos;s dates make a separate rate.
         </p>
         <p className="text-gray-600 mb-2"><strong>How a trip day is priced:</strong></p>
         <ul className="list-disc list-inside space-y-1 text-gray-700 mb-6">
           <li>Only rates valid on that day count (Valid From / Valid To). An expired rate does not price.</li>
           <li>The rate whose service type and city match the day. A road transfer is found by departure, destination and trip shape.</li>
-          <li>When several rates match (two suppliers, or an open-ended rate and a newer one), the one whose validity started most recently wins, then the lowest service code. The choice is the same every time.</li>
+          <li>The length must match too: a half-day rate never prices a full day, nor the other way round; the day is listed as missing instead. A rate with no duration (most transfers) serves any length.</li>
+          <li>One rate entered in several contract periods (an open-ended rate and a newer one for the same supplier and route name) is one rate: the period that started most recently wins.</li>
+          <li>When several different rates match:
+            <ul className="list-disc list-inside ml-6 mt-1 space-y-1">
+              <li>exactly one is starred (<strong>Preferred</strong>): that one;</li>
+              <li>otherwise, if they are all one supplier&apos;s: the cheapest for the group size, and the quote warns, naming the others, so you can star the usual one;</li>
+              <li>otherwise (several suppliers, none or several starred): no price. The day&apos;s transport is listed as missing, naming the suppliers. Star the one to book.</li>
+            </ul>
+          </li>
           <li>Inside the rate, the vehicle is the one whose size holds the group, else the smallest that seats it. A group bigger than the largest vehicle is priced as several of the largest vehicle: 12 people with a 7-seat minivan as the largest is 2 minivans at twice the price, shown as &ldquo;2 &times; Minivan&rdquo;.</li>
           <li>The price is per vehicle, a group cost shared by the travellers. A rate entered in another currency is converted to your rate currency, in trip pricing and in B2B quotes alike.</li>
         </ul>

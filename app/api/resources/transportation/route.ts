@@ -6,7 +6,8 @@ import { getCurrentOrgId, noOrgResponse } from '@/lib/auth/current-org'
 import { validateAndResolveSupplierFields } from '@/lib/suppliers/validate-supplier-fields'
 import { ownSupplierFilterId } from '@/lib/suppliers/supplier-org'
 import { OWN_SUPPLIER_EMBED, ownSupplierOnRow, ownSupplierOnRows } from '@/lib/rates/own-supplier-embed'
-import { findSameTransportRate, freeServiceCode } from '@/lib/rates/transport-natural-key'
+import { duplicateTransportRateMessage, findSameTransportRate, freeServiceCode } from '@/lib/rates/transport-natural-key'
+import { cardZoneWrite } from '@/lib/rates/transport-card-zone'
 import { validateRatePayload } from '@/lib/rate-validation'
 
 // Actor-attributed service-role client (lib/supabase-actor): rate-table
@@ -113,6 +114,10 @@ export async function POST(request: NextRequest) {
     const tripShapeWrite = resolveTripShapeWrite({ ...body, service_code: serviceCode })
     if (!tripShapeWrite.ok) return NextResponse.json({ error: tripShapeWrite.error }, { status: 400 })
 
+    // The pickup area and the sights covered (20270125, lib/rates/transport-card-zone).
+    const zoneWrite = await cardZoneWrite(supabaseAdmin, orgId, body, null)
+    if (!zoneWrite.ok) return NextResponse.json({ error: zoneWrite.error }, { status: zoneWrite.status })
+
     const newRate: Record<string, any> = {
       service_code: serviceCode,
       service_type: body.service_type,
@@ -122,7 +127,7 @@ export async function POST(request: NextRequest) {
       // Road transfers: the trip's shape (lib/pricing/road-trips); others none.
       trip_shape: tripShapeWrite.value,
       duration: body.duration || null,
-      area: body.area || null,
+      ...zoneWrite.patch,
       // The form's Route Name — it was sent and dropped.
       route_name: body.route_name || null,
       includes: body.includes || null,
@@ -159,10 +164,7 @@ export async function POST(request: NextRequest) {
     // taken it saves as CODE-2, CODE-3, … instead of being refused.
     const existing = findSameTransportRate(newRate, (orgRates ?? []).filter((r: any) => r.service_type === newRate.service_type))
     if (existing) {
-      return NextResponse.json({
-        error: 'A rate with these details already exists. Edit that rate, or change what makes this one different (supplier, route name, validity dates, city) before saving.',
-        existing,
-      }, { status: 409 })
+      return NextResponse.json({ error: duplicateTransportRateMessage(existing), existing }, { status: 409 })
     }
     newRate.service_code = freeServiceCode(newRate.service_code, orgRates ?? [])
 

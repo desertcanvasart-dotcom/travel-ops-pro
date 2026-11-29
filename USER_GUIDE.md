@@ -457,7 +457,7 @@ When a client sends a message to your business WhatsApp number, it appears in th
 1. Go to **WhatsApp Inbox** in the sidebar
 2. The left panel shows all conversations with the latest message preview
 3. Click a conversation to open the full chat on the right
-4. Type your reply at the bottom and press **Send**
+4. Type your reply at the bottom and press **Send** or **Enter**. **Shift+Enter** starts a new line; line breaks reach the client as you typed them
 
 ### Features
 
@@ -467,6 +467,11 @@ When a client sends a message to your business WhatsApp number, it appears in th
 - **Link Client** - Connect the conversation to an existing client record
 - **Create Client** - Create a new client directly from the conversation
 - **Send Documents** - Send quotes, invoices, contracts, and receipts through WhatsApp
+- **Polish** - With WhatsApp AI on (Settings), type your reply your own way, pick a style (Professional & friendly, Short, Detailed, Formal) and press **Polish**: the box gets a finished message in the customer's language. Nothing is sent until you press Send; **Undo** restores your notes. A number that is not in your notes or the chat is flagged to check
+- **Voice messages** - A customer's voice note plays in the chat, with its transcript underneath (or a **Transcribe** link for older ones). With nothing typed, the green button is a 🎤 microphone: record up to 5 minutes, listen back, then send or discard
+- **Files** - A customer's photos, videos and documents show in the chat with a **Download** link (saved under the file's own name); the app keeps its own private copy of each. Press the 📎 paperclip to send a photo (JPG, PNG, up to 5 MB), a video (MP4) or a document (PDF, Word, Excel, PowerPoint, text, CSV, up to 16 MB); what you type goes with it as the caption
+- **Block number** - Owners, admins and managers can block a number from the conversation header (🚫). Its new messages are ignored: not stored, not counted as unread, no AI draft. Only a count is kept. It blocks inside the app only; the sender can still send to your number. See and manage the list in **Settings → WhatsApp → Blocked numbers**
+- **Long messages** - WhatsApp allows 1,600 characters in one message. A longer reply is sent as several messages, in order, cut at a paragraph, line or sentence break. When a document's message is too long, the document goes first and the text follows
 
 ### Message Status Icons
 - ✓ Message sent
@@ -521,6 +526,8 @@ You can:
 - Download attachments
 - Link emails to client records
 
+**Enquiries from your own website form.** Many website forms email the office from one of its own addresses (for example concierge@yourdomain) to another (info@), with the visitor in *Reply-To*. Such an email is filed as the visitor writing to you: it shows their name and address, can become a lead, and your reply goes to them.
+
 ---
 
 ## Tour Templates
@@ -572,7 +579,7 @@ Manage all your pricing in one place. Go to **Rates** in the sidebar.
 | **Transportation** | Vehicle rates by type (sedan, minivan, bus), service type (day tour, airport transfer, intercity), and group size |
 | **Guides** | Daily and hourly rates, by language and specialty |
 | **Entrance Fees** | Attraction tickets with separate prices for EU and non-EU passport holders |
-| **Meals** | Lunch and dinner rates by quality tier |
+| **Meals** | Lunch and dinner rates by quality tier. One price can cover several meals (Meal type + Also for) |
 | **Activities** | Optional activities and excursions |
 | **Cruises** | Nile cruise rates by ship, cabin type |
 | **Airport Services** | Meet & greet, VIP lounge, etc. |

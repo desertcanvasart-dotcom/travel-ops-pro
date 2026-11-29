@@ -14,6 +14,7 @@
 
 import { planRoadTrips, type TripShape } from '@/lib/pricing/road-trips'
 import { choicesForTier } from '@/lib/pricing/property-choice'
+import { sailingEndCity } from '@/lib/rates/cruise-star'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase-server'
 import { getCurrentOrgId, noOrgResponse } from '@/lib/auth/current-org'
@@ -21,13 +22,17 @@ import { getOrgRateCurrency } from '@/lib/org-rate-currency'
 import { createRateNormalizer } from '@/lib/rates/rate-currency'
 import {
   buildTransportCache,
+  daySightsFor,
   determineTransportNeeds,
-  findTransportRate,
+  findTransportRateExplained,
   parseItinerary,
   resolveCruiseStay,
+  transportCacheListsSights,
   transportServiceLabel,
 } from '@/lib/auto-pricing-service'
+import { pickupZoneFor, uncoveredSightsMessage } from '@/lib/pricing/transport-zone'
 import { usableRate } from '@/lib/pricing/usable-rate'
+import { severalCompaniesMessage } from '@/lib/pricing/transport-choice'
 import { isRoadTransfer } from '@/lib/pricing/transport-lines'
 
 export const dynamic = 'force-dynamic'
@@ -106,6 +111,9 @@ export async function POST(request: NextRequest) {
 
     const itinerary = parseItinerary(rawDays, { packageType })
     const cache = await buildTransportCache(orgId, createRateNormalizer(currency))
+    // The day's sights choose among rates that list theirs (20270125), as the
+    // engine does; read only when some rate lists sights.
+    const sightsByDay = transportCacheListsSights(cache) ? await daySightsFor(orgId, itinerary) : null
 
     // The trip's road plan, as the engine builds it: the day after a cruise
     // starts from the ship's end port — the ship chosen for this tier, else
@@ -113,7 +121,7 @@ export async function POST(request: NextRequest) {
     const tier = typeof body?.tier === 'string' && body.tier ? body.tier : 'standard'
     const firstCruiseDay = itinerary.find(d => d.accommodation_type === 'cruise')
     const ship = firstCruiseDay
-      ? (await resolveCruiseStay(orgId, tier, firstCruiseDay.city, false, null, undefined, choicesForTier(itinerary, tier).cruiseId, itinerary.filter(d => d.accommodation_type === 'cruise').length)).rates
+      ? (await resolveCruiseStay(orgId, tier, firstCruiseDay.city, false, null, undefined, choicesForTier(itinerary, tier).cruiseId, itinerary.filter(d => d.accommodation_type === 'cruise').length, sailingEndCity(itinerary))).rates
       : null
     const roadPlan = planRoadTrips(itinerary, ship?.row ? String((ship.row as Record<string, unknown>).disembark_city ?? '') || null : null)
 
@@ -125,17 +133,21 @@ export async function POST(request: NextRequest) {
         const from = needs.originCity || previousDay?.city || null
         const to = needs.destinationCity || city
         const road = isRoadTransfer(needs.serviceType)
-        const rate = findTransportRate(cache, {
+        const found = findTransportRateExplained(cache, {
           serviceType: needs.serviceType,
           city,
           duration: needs.duration,
-          area: needs.area,
           pax: seats,
           vehicleType: needs.useSpecialVehicle ? needs.specialVehicleType : undefined,
           originCity: from ?? undefined,
           destinationCity: to,
           tripShape: needs.tripShape,
+          // No hotel is chosen here: the day's own pickup area, else the
+          // city's default (lib/pricing/transport-zone).
+          zone: pickupZoneFor(itinerary, i, city, () => null),
+          ...(sightsByDay ? { sights: sightsByDay.get(day.day) ?? [] } : {}),
         })
+        const rate = found.rate
         const label = transportServiceLabel(needs.serviceType)
         if (needs.returnIncludedFromDay) {
           return {
@@ -160,7 +172,12 @@ export async function POST(request: NextRequest) {
             ? null
             : rate
               ? `The ${label.toLowerCase()} rate for ${where} has no price for ${seats} seats. Fill its vehicles in Rates → Transportation.`
-              : `No ${label.toLowerCase()} rate for ${where}. Add it in Rates → Transportation.`,
+              : found.companies
+                // Several companies quote it and none is starred: no price until one is (lib/pricing/transport-choice).
+                ? severalCompaniesMessage(`the ${label.toLowerCase()} in ${where}`, found.companies, found.companiesStarred)
+                : found.uncovered
+                  ? uncoveredSightsMessage(`${label.toLowerCase()} in ${where}`, found.uncovered.sights, found.uncovered.rates)
+                  : `No ${label.toLowerCase()} rate for ${where}. Add it in Rates → Transportation.`,
         }
       })
       const raw = rawDays[i] as { transport_lines?: unknown } | undefined
