@@ -55,3 +55,19 @@ export function styleFromFooterText(ft: FooterText, bar: PublicPageStyle['bar'])
     bar: { ...bar, phones: textToPhones(ft.phones) },
   }
 }
+
+/** A menu item's drop-down: groups separated by a blank line, one
+ *  "label | link" per line. */
+export const submenuToText = (submenu: { label: string; url: string }[][] | undefined) =>
+  (submenu ?? []).map(g => linksToText(g)).join('\n\n')
+export const textToSubmenu = (t: string) =>
+  t.split(/\n\s*\n/).map(block => textToLinks(block)).filter(g => g.length)
+
+/** The breadcrumb: one per line, "label | link", the link optional (the
+ *  last step, the page itself, has none). */
+export const crumbsToText = (crumbs: { label: string; url: string }[]) =>
+  crumbs.map(c => (c.url ? `${c.label} | ${c.url}` : c.label)).join('\n')
+export const textToCrumbs = (t: string) => t.split('\n').map(line => {
+  const i = line.lastIndexOf('|')
+  return i < 0 ? { label: line.trim(), url: '' } : { label: line.slice(0, i).trim(), url: line.slice(i + 1).trim() }
+}).filter(c => c.label)

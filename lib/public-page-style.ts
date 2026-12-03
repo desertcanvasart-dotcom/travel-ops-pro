@@ -22,6 +22,13 @@ export interface PublicPageLink {
   url: string
 }
 
+/** A menu item: its label may break over lines (\n, as the website sets
+ *  them), and it may open a drop-down of link groups instead of a page —
+ *  then its url may be empty. */
+export interface MenuLink extends PublicPageLink {
+  submenu?: PublicPageLink[][]
+}
+
 /** A footer column of links, optionally under a heading (e.g. the travel
  *  conditions a Japanese agency must link). */
 export interface FooterColumn {
@@ -66,7 +73,16 @@ export interface PublicPageStyle {
   /** Office hours under the phone number, e.g. 受付時間 10:00～17:00. */
   hoursNote: string
   /** The menu across the top (and repeated in the footer). */
-  links: PublicPageLink[]
+  links: MenuLink[]
+  /** The line under the header logo, e.g. the company's full trading name.
+   *  Empty = the company name from the profile. */
+  headerNameLine: string
+  /** The header's message beside the logo, line breaks kept. Empty = the
+   *  company profile's tagline. */
+  headerTagline: string
+  /** The trail above the page title (ホーム ＞ ツアー検索 ＞ …); the last
+   *  item is the page itself and needs no link. Empty = none. */
+  breadcrumb: PublicPageLink[]
   /** The company's privacy policy, linked from the consent box. */
   privacyUrl: string
   /** The privacy policy itself, shown in full in a scrolling box above the
@@ -107,6 +123,7 @@ export const MAX_COLUMN_LINKS = 12
 export const MAX_FOOTER_OFFICES = 6
 export const MAX_FOOTER_BADGES = 4
 export const MAX_BAR_PHONES = 3
+export const MAX_SUBMENU_LINKS = 12
 
 /** The neutral look: a white header, grey rules, the app's own green
  *  buttons. What a company that has set nothing gets. */
@@ -120,6 +137,9 @@ export const DEFAULT_PUBLIC_PAGE_STYLE: PublicPageStyle = {
   contactUrl: '',
   hoursNote: '',
   links: [],
+  headerNameLine: '',
+  headerTagline: '',
+  breadcrumb: [],
   privacyUrl: '',
   privacyText: '',
   footerLines: [],
@@ -195,6 +215,31 @@ function linkList(v: unknown, max: number): PublicPageLink[] {
   return out
 }
 
+/** A label that may break over lines: each line tidied, at most 3. */
+function multiLineLabel(v: unknown, max: number): string {
+  if (typeof v !== 'string') return ''
+  return v.replace(/\r\n?/g, '\n').split('\n').map(l => text(l, max)).filter(Boolean).slice(0, 3).join('\n')
+}
+
+/** The top menu: labels may break; an item may carry a drop-down. */
+function menuList(v: unknown, max: number): MenuLink[] {
+  const out: MenuLink[] = []
+  for (const row of Array.isArray(v) ? v : []) {
+    if (out.length >= max) break
+    const r = obj(row)
+    const label = multiLineLabel(r.label, 40)
+    const url = safeUrl(r.url)
+    const submenu: PublicPageLink[][] = []
+    for (const group of Array.isArray(r.submenu) ? r.submenu : []) {
+      if (submenu.length >= 3) break
+      const g = linkList(group, MAX_SUBMENU_LINKS)
+      if (g.length) submenu.push(g)
+    }
+    if (label && (url || submenu.length)) out.push(submenu.length ? { label, url, submenu } : { label, url })
+  }
+  return out
+}
+
 /** Read a stored or submitted value into a complete, safe style. Unknown
  *  input reads as the default; each bad field falls back on its own. */
 export function sanitizePublicPageStyle(input: unknown): PublicPageStyle {
@@ -205,7 +250,14 @@ export function sanitizePublicPageStyle(input: unknown): PublicPageStyle {
   const o = obj(v)
   const d = DEFAULT_PUBLIC_PAGE_STYLE
 
-  const links = linkList(o.links, MAX_LINKS)
+  const links = menuList(o.links, MAX_LINKS)
+  const breadcrumb: PublicPageLink[] = []
+  for (const row of Array.isArray(o.breadcrumb) ? o.breadcrumb : []) {
+    if (breadcrumb.length >= 5) break
+    const r = obj(row)
+    const label = text(r.label, 40)
+    if (label) breadcrumb.push({ label, url: safeUrl(r.url) })
+  }
   const footerLines = lines(o.footerLines, MAX_FOOTER_LINES, 160)
 
   const footerColumns: FooterColumn[] = []
@@ -257,6 +309,9 @@ export function sanitizePublicPageStyle(input: unknown): PublicPageStyle {
     contactLabel: contactLabel && contactUrl ? contactLabel : '',
     contactUrl: contactLabel && contactUrl ? contactUrl : '',
     hoursNote: text(o.hoursNote, 80),
+    headerNameLine: text(o.headerNameLine, 120),
+    headerTagline: longText(o.headerTagline, 200).split('\n').filter(Boolean).slice(0, 3).join('\n'),
+    breadcrumb,
     links,
     privacyUrl: safeUrl(o.privacyUrl),
     privacyText: longText(o.privacyText, 8000),

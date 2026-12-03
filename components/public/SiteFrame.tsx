@@ -10,7 +10,7 @@
 // them too (--pp-accent for headings, --pp-button for its buttons).
 
 import type { CSSProperties, ReactNode } from 'react'
-import { Phone } from 'lucide-react'
+import { ChevronRight, Mail, Phone } from 'lucide-react'
 import { copyrightLine, textOn } from '@/lib/public-page-style'
 import FrameFloating from './FrameFloating'
 import type { PublicSiteFrame } from '@/lib/public-site-frame'
@@ -41,8 +41,12 @@ export default function SiteFrame({ frame, children }: { frame: PublicSiteFrame;
       : frame.name ? <span className="text-xl font-bold">{frame.name}</span> : null
   )
 
-  // Footer link columns: the company's own, else the menu in one column.
-  const columns = style.footerColumns.length ? style.footerColumns : style.links.length ? [{ title: '', links: style.links }] : []
+  const nameLine = style.headerNameLine || frame.name
+  const tagline = style.headerTagline || frame.tagline
+  // Footer link columns: the company's own, else the menu in one column
+  // (labels on one line; drop-down parents that are no page are left out).
+  const menuAsLinks = style.links.filter(l => l.url).map(l => ({ label: l.label.replace(/\n/g, ''), url: l.url }))
+  const columns = style.footerColumns.length ? style.footerColumns : menuAsLinks.length ? [{ title: '', links: menuAsLinks }] : []
   // Offices as the footer prints them, else the company profile's offices.
   const offices = style.footerOffices.length
     ? style.footerOffices
@@ -90,30 +94,31 @@ export default function SiteFrame({ frame, children }: { frame: PublicSiteFrame;
   return (
     <div style={vars} className="min-h-screen flex flex-col" data-testid="site-frame">
       <header style={{ color: headerText }}>
-        <div className="max-w-[1140px] mx-auto px-4 py-3 flex items-center gap-4 md:gap-8">
-          <div className="min-w-0">
+        <div className="max-w-[1140px] mx-auto px-4 pt-4 pb-3 md:pb-9 flex items-center gap-4 md:gap-6">
+          <div className="relative min-w-0 shrink-0 md:mr-auto">
             {frame.website
-              ? <a href={frame.website} className="inline-block"><Logo className="h-10 md:h-14 w-auto" /></a>
-              : <Logo className="h-10 md:h-14 w-auto" />}
-            {frame.name && <p className="hidden md:block text-xs mt-1 opacity-90">{frame.name}</p>}
+              ? <a href={frame.website} className="inline-block"><Logo className="h-10 md:h-[42px] lg:h-[48px] w-auto" /></a>
+              : <Logo className="h-10 md:h-[42px] lg:h-[48px] w-auto" />}
+            {/* Under the logo without widening its column — it may run beneath the message, as on the website. */}
+            {nameLine && <p className="hidden md:block absolute left-0 top-full mt-2 text-[13px] font-bold tracking-wide whitespace-nowrap">{nameLine}</p>}
           </div>
-          {frame.tagline && <p className="hidden lg:block text-sm leading-relaxed max-w-xs opacity-95">{frame.tagline}</p>}
-          <div className="ml-auto flex items-center gap-4 md:gap-6">
+          {tagline && <p className="hidden md:block text-[13px] lg:text-[14px] leading-[150%] whitespace-pre shrink-0">{tagline}</p>}
+          <div className="ml-auto md:ml-0 flex items-center gap-4 md:gap-5 shrink-0">
             {frame.phone && (
               <a href={telHref} className="text-center leading-tight" aria-label={frame.phone}>
                 <span className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-full border" style={{ borderColor: headerText }}>
                   <Phone className="w-5 h-5" />
                 </span>
                 <span className="hidden md:block">
-                  <span className="block text-xs opacity-90">お電話でのお問合せ</span>
-                  <span className="block text-3xl font-semibold tracking-wide">{frame.phone}</span>
-                  {style.hoursNote && <span className="block text-xs opacity-90">{style.hoursNote}</span>}
+                  <span className="block text-[14px]">お電話でのお問合せ</span>
+                  <span className="block text-[28px] lg:text-[33px] font-semibold tracking-wide leading-[1.2] whitespace-nowrap">{frame.phone}</span>
+                  {style.hoursNote && <span className="block text-[11px] lg:text-[12px] whitespace-nowrap">{style.hoursNote}</span>}
                 </span>
               </a>
             )}
             {style.contactLabel && (
-              <a href={style.contactUrl} className="hidden sm:inline-flex items-center px-6 py-4 border text-sm font-medium hover:opacity-80" style={{ borderColor: headerText }}>
-                {style.contactLabel}
+              <a href={style.contactUrl} className="hidden sm:inline-flex items-center justify-center gap-2 px-4 lg:px-5 py-3.5 border text-[13px] lg:text-[14px] whitespace-nowrap hover:opacity-80" style={{ borderColor: headerText }}>
+                <Mail className="w-[26px] h-[22px] shrink-0" strokeWidth={1.6} />{style.contactLabel}
               </a>
             )}
           </div>
@@ -122,22 +127,62 @@ export default function SiteFrame({ frame, children }: { frame: PublicSiteFrame;
 
       <div style={{ background: style.navBg, borderTop: `4px solid ${style.accent}` }}>
         {style.links.length > 0 && (
-          <nav aria-label="メニュー" className="max-w-[1140px] mx-auto overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            <ul className="flex min-w-max md:min-w-0" style={{ color: navText }}>
-              {style.links.map((l, i) => (
-                <li key={i} className="md:flex-1 border-l last:border-r" style={{ borderColor: 'rgba(255,255,255,0.6)' }}>
-                  <a href={l.url} className="flex items-center justify-center h-12 md:h-16 px-4 text-xs md:text-sm font-semibold text-center whitespace-nowrap md:whitespace-normal hover:opacity-80">
-                    {l.label}
-                  </a>
-                </li>
-              ))}
+          <nav aria-label="メニュー" className="relative max-w-[1140px] mx-auto">
+            <ul className="flex overflow-x-auto md:overflow-visible [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:border-r" style={{ color: navText, borderColor: '#fff' }}>
+              {style.links.map((l, i) => {
+                const firstSub = l.submenu?.[0]?.[0]?.url ?? ''
+                const itemClass = 'flex items-center justify-center min-h-[48px] md:min-h-[66px] h-full px-3 md:px-2.5 py-2.5 text-[13px] lg:text-[14px] leading-[1.13] font-bold text-center whitespace-nowrap md:whitespace-pre transition-colors hover:bg-white hover:text-[#1e1e1e] focus:bg-white focus:text-[#1e1e1e] focus:outline-none'
+                return (
+                  <li key={i} className="group md:flex-1 md:basis-0 border-l border-white shrink-0">
+                    {l.url
+                      ? <a href={l.url} className={itemClass}>{l.label}</a>
+                      : (
+                        <>
+                          {/* Phone: the sideways menu has no room for a drop-down — go to its first link. */}
+                          <a href={firstSub} className={`${itemClass} md:hidden`}>{l.label.replace(/\n/g, '')}</a>
+                          <button type="button" aria-haspopup="true" className={`${itemClass} hidden md:flex w-full`}>{l.label}</button>
+                        </>
+                      )}
+                    {l.submenu && (
+                      <div className="hidden md:group-hover:block md:group-focus-within:block absolute left-0 right-0 top-full z-40 px-4 py-5" style={{ background: style.navBg }}>
+                        {l.submenu.map((group, g) => (
+                          <ul key={g} className={`grid gap-2 ${group.length <= 4 ? 'grid-cols-4' : 'grid-cols-3'} ${g > 0 ? 'mt-5 pt-5 border-t-2 border-white' : ''}`}>
+                            {group.map((s, j) => (
+                              <li key={j}>
+                                <a href={s.url} className="relative block bg-white rounded-[5px] px-3 py-2.5 pr-7 text-[15px] hover:opacity-90" style={{ color: style.navBg }}>
+                                  {s.label}
+                                  <ChevronRight className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4" strokeWidth={2.5} />
+                                </a>
+                              </li>
+                            ))}
+                          </ul>
+                        ))}
+                      </div>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
           </nav>
         )}
       </div>
 
       <main className="flex-1">
-        <div className="max-w-[1140px] mx-auto bg-white min-h-full">{children}</div>
+        <div className="max-w-[1140px] mx-auto bg-white min-h-full">
+          {style.breadcrumb.length > 0 && (
+            <nav aria-label="パンくずリスト" className="flex flex-wrap justify-end gap-x-2 px-4 pt-3 text-[13px] text-gray-800">
+              {style.breadcrumb.map((c, i) => (
+                <span key={i} className="inline-flex items-center gap-2">
+                  {i > 0 && <span aria-hidden="true">＞</span>}
+                  {c.url && i < style.breadcrumb.length - 1
+                    ? <a href={c.url} className="text-[#1a5fb4] underline">{c.label}</a>
+                    : <span>{c.label}</span>}
+                </span>
+              ))}
+            </nav>
+          )}
+          {children}
+        </div>
       </main>
 
       <footer style={{ background: style.navBg, color: navText, marginBottom: style.bar.enabled ? 95 : 0 }}>

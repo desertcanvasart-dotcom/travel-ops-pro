@@ -334,11 +334,14 @@ function OrderForm() {
   }
 
   const title = mode === 'optional' ? 'オプショナルツアー申込み' : 'ツアー申込み・空席照会・お問い合わせ'
+  // The title band as the website's own booking form draws it: a plane, the
+  // title in spaced lettering, and a double rule underneath.
   const pageTitle = (
-    <div className="text-center py-6 md:py-8">
-      <h1 className="inline-flex items-center gap-2 md:gap-3 text-lg md:text-2xl font-bold tracking-wider" style={{ color: 'var(--pp-nav)' }}>
-        <Plane className="w-6 h-6 md:w-8 md:h-8 shrink-0" aria-hidden="true" />{title}
+    <div className="text-center pt-6 md:pt-8 mb-6 md:mb-8 -mx-4 md:-mx-10">
+      <h1 className="inline-flex items-center gap-2 md:gap-4 px-4 text-lg md:text-[30px] font-bold tracking-[0.12em] md:tracking-[0.2em] text-gray-800">
+        <Plane className="w-7 h-7 md:w-12 md:h-12 shrink-0 fill-current text-gray-900" strokeWidth={1} aria-hidden="true" />{title}
       </h1>
+      <div className="mt-5 md:mt-7 h-[5px] border-y" style={{ borderColor: 'var(--pp-nav)' }} />
     </div>
   )
 

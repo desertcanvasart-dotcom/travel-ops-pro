@@ -167,3 +167,43 @@ describe('privacyText', () => {
     expect(sanitizePublicPageStyle({}).privacyText).toBe('')
   })
 })
+
+// Operator 2026-12-03: the order page's header must match the website's
+// exactly — the name line under the logo, the two-line message, menu labels
+// broken as the website breaks them, drop-downs, and the breadcrumb.
+import { submenuToText, textToSubmenu, crumbsToText, textToCrumbs } from '@/lib/public-page-style-text'
+
+describe('the website header', () => {
+  it('menu labels keep their line breaks (at most three lines)', () => {
+    const s = sanitizePublicPageStyle({ links: [{ label: 'Tours from\n&\nday trips\nextra', url: 'https://x.example/a' }] })
+    expect(s.links[0].label).toBe('Tours from\n&\nday trips')
+  })
+
+  it('an item may open a drop-down instead of a page; one with neither is dropped', () => {
+    const s = sanitizePublicPageStyle({
+      links: [
+        { label: 'Search', url: '', submenu: [[{ label: 'Popular', url: 'https://x.example/p' }], [{ label: 'From Tokyo', url: 'https://x.example/t' }, { label: 'Bad', url: 'javascript:1' }]] },
+        { label: 'Nothing', url: '' },
+      ],
+    })
+    expect(s.links).toEqual([{ label: 'Search', url: '', submenu: [[{ label: 'Popular', url: 'https://x.example/p' }], [{ label: 'From Tokyo', url: 'https://x.example/t' }]] }])
+  })
+
+  it('name line, two-line message and breadcrumb (last step without a link)', () => {
+    const s = sanitizePublicPageStyle({
+      headerNameLine: 'Example Travel | Example Ltd',
+      headerTagline: 'First line\nSecond line\n\nThird\nFourth',
+      breadcrumb: [{ label: 'Home', url: 'https://x.example/' }, { label: 'Enquiry', url: '' }, { label: '' }],
+    })
+    expect(s.headerNameLine).toBe('Example Travel | Example Ltd')
+    expect(s.headerTagline).toBe('First line\nSecond line\nThird')
+    expect(s.breadcrumb).toEqual([{ label: 'Home', url: 'https://x.example/' }, { label: 'Enquiry', url: '' }])
+  })
+
+  it("the Settings card's text for drop-downs and the breadcrumb round-trips", () => {
+    const sub = [[{ label: 'A', url: 'https://x.example/a' }, { label: 'B', url: 'https://x.example/b' }], [{ label: 'C', url: 'https://x.example/c' }]]
+    expect(textToSubmenu(submenuToText(sub))).toEqual(sub)
+    const crumbs = [{ label: 'Home', url: 'https://x.example/' }, { label: 'Enquiry', url: '' }]
+    expect(textToCrumbs(crumbsToText(crumbs))).toEqual(crumbs)
+  })
+})
