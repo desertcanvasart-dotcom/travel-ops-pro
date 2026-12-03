@@ -18,7 +18,7 @@ import {
   DEFAULT_PUBLIC_PAGE_STYLE, MAX_LINKS, sanitizePublicPageStyle, textOn,
   type PublicPageStyle,
 } from '@/lib/public-page-style'
-import { footerTextOf, styleFromFooterText, type FooterText } from '@/lib/public-page-style-text'
+import { crumbsToText, footerTextOf, styleFromFooterText, submenuToText, textToCrumbs, textToSubmenu, type FooterText } from '@/lib/public-page-style-text'
 
 const field = 'w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#647C47] focus:border-[#647C47] outline-none disabled:bg-gray-50'
 
@@ -29,6 +29,9 @@ export default function PublicPageStyleCard() {
   const [style, setStyle] = useState<PublicPageStyle>(DEFAULT_PUBLIC_PAGE_STYLE)
   const [footerText, setFooterText] = useState('')
   const [ft, setFt] = useState<FooterText>(footerTextOf(DEFAULT_PUBLIC_PAGE_STYLE))
+  // Each menu item's drop-down, and the breadcrumb, edited as text.
+  const [subText, setSubText] = useState<string[]>([])
+  const [crumbText, setCrumbText] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -44,6 +47,8 @@ export default function PublicPageStyleCard() {
       setStyle(s)
       setFooterText(s.footerLines.join('\n'))
       setFt(footerTextOf(s))
+      setSubText(s.links.map(l => submenuToText(l.submenu)))
+      setCrumbText(crumbsToText(s.breadcrumb))
       // The column is added by migration 20270127; until then the API leaves it out.
       setPending(!('public_page_style' in (data.data ?? {})))
     } catch (e) {
@@ -70,6 +75,8 @@ export default function PublicPageStyleCard() {
           ...style,
           footerLines: footerText.split('\n'),
           ...styleFromFooterText(ft, style.bar),
+          links: style.links.map((l, i) => ({ label: l.label, url: l.url, submenu: textToSubmenu(subText[i] ?? '') })),
+          breadcrumb: textToCrumbs(crumbText),
         },
       }
       const res = await fetch('/api/organization/branding', {
@@ -155,6 +162,18 @@ export default function PublicPageStyleCard() {
           <span className="block text-xs text-gray-500 mt-1">{t('headerLogoHelp')}</span>
         </label>
         <label className="text-sm">
+          <span className="block text-gray-700 mb-1">{t('headerNameLine')}</span>
+          <input type="text" disabled={readOnly} value={style.headerNameLine} onChange={e => set('headerNameLine', e.target.value)} maxLength={120} className={field} />
+        </label>
+        <label className="text-sm">
+          <span className="block text-gray-700 mb-1">{t('headerTagline')}</span>
+          <textarea disabled={readOnly} value={style.headerTagline} onChange={e => set('headerTagline', e.target.value)} rows={2} maxLength={200} className={`${field} text-xs`} />
+        </label>
+        <label className="text-sm sm:col-span-2">
+          <span className="block text-gray-700 mb-1">{t('breadcrumb')}</span>
+          <textarea disabled={readOnly} value={crumbText} onChange={e => { setSaved(false); setCrumbText(e.target.value) }} rows={3} placeholder={t('breadcrumbPlaceholder')} className={`${field} font-mono text-xs`} />
+        </label>
+        <label className="text-sm">
           <span className="block text-gray-700 mb-1">{t('hoursNote')}</span>
           <input type="text" disabled={readOnly} value={style.hoursNote} onChange={e => set('hoursNote', e.target.value)} className={field} maxLength={80} />
         </label>
@@ -182,23 +201,28 @@ export default function PublicPageStyleCard() {
         <div className="flex items-center justify-between">
           <span className="text-sm text-gray-700">{t('links')}</span>
           {!readOnly && style.links.length < MAX_LINKS && (
-            <button type="button" onClick={() => set('links', [...style.links, { label: '', url: '' }])} className="inline-flex items-center gap-1 text-sm text-[#647C47] font-medium">
+            <button type="button" onClick={() => { set('links', [...style.links, { label: '', url: '' }]); setSubText(p => [...p, '']) }} className="inline-flex items-center gap-1 text-sm text-[#647C47] font-medium">
               <Plus className="w-4 h-4" />{t('addLink')}
             </button>
           )}
         </div>
         {style.links.length === 0 && <p className="text-xs text-gray-500">{t('noLinks')}</p>}
+        {style.links.length > 0 && <p className="text-xs text-gray-500">{t('linksHelp')}</p>}
         {style.links.map((l, i) => (
-          <div key={i} className="grid grid-cols-[1fr_2fr_auto] gap-2">
-            <input type="text" disabled={readOnly} value={l.label} placeholder={t('linkLabel')} maxLength={40} className={field}
-              onChange={e => set('links', style.links.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} aria-label={`${t('linkLabel')} ${i + 1}`} />
-            <input type="url" disabled={readOnly} value={l.url} placeholder="https://…" className={field}
-              onChange={e => set('links', style.links.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)))} aria-label={`URL ${i + 1}`} />
-            {!readOnly && (
-              <button type="button" onClick={() => set('links', style.links.filter((_, j) => j !== i))} className="p-2 text-gray-400 hover:text-red-600" aria-label={`${t('remove')} ${i + 1}`}>
-                <Trash2 className="w-4 h-4" />
-              </button>
-            )}
+          <div key={i} className="border border-gray-100 rounded-lg p-2 space-y-2">
+            <div className="grid grid-cols-[1fr_2fr_auto] gap-2 items-start">
+              <textarea disabled={readOnly} value={l.label} placeholder={t('linkLabel')} rows={2} className={`${field} text-xs`}
+                onChange={e => set('links', style.links.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} aria-label={`${t('linkLabel')} ${i + 1}`} />
+              <input type="url" disabled={readOnly} value={l.url} placeholder={t('linkUrlOptional')} className={field}
+                onChange={e => set('links', style.links.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)))} aria-label={`URL ${i + 1}`} />
+              {!readOnly && (
+                <button type="button" onClick={() => { set('links', style.links.filter((_, j) => j !== i)); setSubText(p => p.filter((_, j) => j !== i)) }} className="p-2 text-gray-400 hover:text-red-600" aria-label={`${t('remove')} ${i + 1}`}>
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+            <textarea disabled={readOnly} value={subText[i] ?? ''} rows={2} placeholder={t('submenuPlaceholder')} className={`${field} font-mono text-xs`}
+              onChange={e => { setSaved(false); setSubText(p => { const n = [...p]; n[i] = e.target.value; return n }) }} aria-label={`${t('submenu')} ${i + 1}`} />
           </div>
         ))}
       </div>
